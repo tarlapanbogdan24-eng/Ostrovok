@@ -1,0 +1,11 @@
+bin/
+obj/
+artifacts/
+publish/
+.vs/
+*.user
+
+# Личные настройки и собранные архивы
+data/
+*.old
+*.zip
