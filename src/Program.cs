@@ -18,7 +18,7 @@ static class Program
     static void Main(string[] args)
     {
         var test = args.Length > 0 && args[0] is "--shots" or "--test" ? ".Test" : ""; testing = test != ""; // проверочная копия не мешает обычной
-        using var one = new Mutex(true, "Ostrovok.Single" + test, out var first); using var wake = new EventWaitHandle(false, EventResetMode.AutoReset, "Ostrovok.Wake" + test);
+        var one = new Mutex(true, "Ostrovok.Single" + test, out var first); for (int i = 0; !first && i < 60 && args.Contains("--restart"); i++) { one.Dispose(); Thread.Sleep(250); one = new Mutex(true, "Ostrovok.Single" + test, out first); } /* при перезапуске ждём, пока закроется прошлая копия */ using var keep = one; using var wake = new EventWaitHandle(false, EventResetMode.AutoReset, "Ostrovok.Wake" + test);
         if (!first) { wake.Set(); return; } // уже запущен: просто откроем меню
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("fatal: " + e.ExceptionObject);
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher)); // иначе await до запуска окна продолжится в чужом потоке
@@ -30,6 +30,8 @@ static class Program
         var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) }; t.Tick += (_, _) => Tick(); t.Start();
         var tabs = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) }; tabs.Tick += (_, _) => CheckTabs(); tabs.Start();
         ThreadPool.RegisterWaitForSingleObject(wake, (_, _) => app.Dispatcher.BeginInvoke(() => Island.Expand(0)), null, -1, false);
+        if (testing && args.Contains("again")) Island.Dispatcher.BeginInvoke(async () => { await Task.Delay(2000); Restart(); });
+        testGuard = testing && args.Contains("guard");
         if (testing && args.Contains("ask")) Island.Dispatcher.BeginInvoke(async () => { await Task.Delay(3000); Assistant.Toggle(); });
         if (testing && args.Contains("line")) Island.Dispatcher.BeginInvoke(async () => { await Task.Delay(2000); Pages.DrawLine(); });
         if (shots) _ = Shots(args[1]); else if (Settings.S.City == null) Island.Dispatcher.BeginInvoke(async () => { await Task.Delay(1500); Island.Flash("Привет! Наведите сюда мышь", null, 9); });
@@ -39,18 +41,31 @@ static class Program
     static bool Plugged => F.SystemInformation.PowerStatus.PowerLineStatus == F.PowerLineStatus.Online;
 
     /// <summary>Пока помощник слушает или отвечает, остров виден даже поверх вкладок и полного экрана.</summary>
-    public static void ShowForAssistant() { if (!Fx.FireOn && !Fx.Drawing) { hideFull = hideTabs = false; Island.SetGone(false); } }
-    static bool hideFull, hideTabs, testing, wasInApp;
+    public static void ShowForAssistant() { if (!Assistant.Testing) Island.UpdateHidden(); if (!Fx.FireOn && !Fx.Drawing) { hideFull = hideTabs = false; Island.SetGone(false); } }
+    static bool hideFull, hideTabs, testing, wasInApp, testGuard;
     /// <summary>Уступает место вкладкам браузера, как только на них навели мышь.</summary>
     static void CheckTabs()
     {
-        bool v = Settings.S.HideAtTabs && !Assistant.Busy && !shots && !Island.Expanded && !(!hideTabs && Island.Hovered) && Native.OverBrowserTabs(hideTabs);
+        bool v = Settings.S.HideAtTabs && Island.Top < 40 && !Assistant.Busy && !shots && !Island.Expanded && !(!hideTabs && Island.Hovered) && Native.OverBrowserTabs(hideTabs);
         if (v == hideTabs) return; hideTabs = v; if (testing) Log("tabs " + v); Island.SetGone(hideFull || hideTabs);
     }
 
+    // ---------- экран ----------
+    static string screen;
+    /// <summary>Каждые 15 секунд и сразу после смены экрана сверяет размеры и всё переставляет.</summary>
+    public static void CheckScreen(bool force = false)
+    {
+        var key = Scr.Bounds + " " + Scr.Work; bool moved = key != screen, stale = Fx.Area != Scr.Bounds && !Fx.Area.IsEmpty; if (!force && !moved && !stale) return; if (screen != null) Log($"экран: {key}, эффекты: {Fx.Area}"); screen = key;
+        Island.ApplyLook(); if (stale || force) Fx.Rebuild(); Widgets.ScreenChanged(); if (!shots) Walls.Reattach();
+    }
+    static async void ScreenSoon() { await Task.Delay(900); CheckScreen(); await Task.Delay(3000); CheckScreen(); }
+    public static void DisplayChanged() => ScreenSoon();
+    /// <summary>Закрывает программу и открывает её снова.</summary>
+    public static void Restart() { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath, testing ? "--test --restart" : "--restart") { UseShellExecute = false }); Exit(); } catch (Exception e) { Log("restart: " + e.Message); } }
+
     static void Tick()
     {
-        tick++; Assistant.Tick(); if (tick % 5 == 0) Voice.Tick(); Fx.InApp = !shots && Native.InApp(); if (testing && Fx.InApp != wasInApp) { wasInApp = Fx.InApp; Log("in app " + wasInApp); } Fx.Preview = Island.Expanded && Island.Page == 4;
+        tick++; if (tick % 75 == 1) CheckScreen(); Media.Guard(Settings.S.PauseForMic && (Pc.Mic || Assistant.Talking || (testGuard && tick is > 60 and < 110))); Assistant.Tick(); if (tick % 5 == 0) Voice.Tick(); Fx.InApp = !shots && Native.InApp(); if (testing && Fx.InApp != wasInApp) { wasInApp = Fx.InApp; Log("in app " + wasInApp); } Fx.Preview = Island.Expanded && Island.Page == 4;
         if (tick % 5 == 0)
         {
             Fx.Fullscreen = !shots && Native.ForegroundIsFullscreen(); bool soon = Settings.S.FireAuto && (NewYear.FireAt - DateTime.Now).TotalSeconds is > 0 and < 60; bool hide = Fx.FireOn || Fx.Drawing || (Fx.Fullscreen && Settings.S.HideFullscreen && !soon && !Assistant.Busy);
@@ -74,8 +89,8 @@ static class Program
     {
         var ico = Application.GetResourceStream(new Uri("pack://application:,,,/app.ico")).Stream; tray = new() { Icon = new(ico), Text = "Островок", Visible = true, ContextMenuStrip = new() }; var m = tray.ContextMenuStrip.Items;
         void Ui_(Action a) => app.Dispatcher.BeginInvoke(a);
-        m.Add("Говорить с помощником", null, (_, _) => Ui_(Assistant.Toggle)); m.Add("Открыть остров", null, (_, _) => Ui_(() => Island.Expand(0))); m.Add("Настройки", null, (_, _) => Ui_(() => Island.Expand(7))); m.Add(new F.ToolStripSeparator());
-        m.Add("Убрать снег или листья", null, (_, _) => Fx.Tractor()); m.Add("Закончить лепку", null, (_, _) => Fx.SetSculpt(false)); m.Add(new F.ToolStripSeparator()); m.Add("Закрыть Островок", null, (_, _) => Ui_(Exit));
+        m.Add("Говорить с помощником", null, (_, _) => Ui_(Assistant.Toggle)); m.Add("Показать или скрыть остров", null, (_, _) => Ui_(() => Island.SetHidden(!Settings.S.IslandHidden))); m.Add("Открыть остров", null, (_, _) => Ui_(() => Island.Expand(0))); m.Add("Настройки", null, (_, _) => Ui_(() => Island.Expand(7))); m.Add(new F.ToolStripSeparator());
+        m.Add("Убрать снег или листья", null, (_, _) => Fx.Tractor()); m.Add("Закончить лепку", null, (_, _) => Fx.SetSculpt(false)); m.Add(new F.ToolStripSeparator()); m.Add("Перезапустить", null, (_, _) => Ui_(Restart)); m.Add("Закрыть Островок", null, (_, _) => Ui_(Exit));
         tray.MouseClick += (_, e) => { if (e.Button == F.MouseButtons.Left) Ui_(() => Island.Expand(0)); };
     }
     public static void Exit() { Exiting = true; Settings.SaveNow(); Voice.Shutdown(); tray.Visible = false; tray.Dispose(); Walls.CloseLive(); app.Shutdown(); }
@@ -109,6 +124,26 @@ static class Program
         {
             Directory.CreateDirectory(dir);
             if (Environment.GetCommandLineArgs().Contains("helper")) { await HelperTest(dir); Exit(); return; }
+            if (Environment.GetCommandLineArgs().Contains("v15ui"))
+            {
+                await Task.Delay(4000); Log(await Island.MouseTest()); foreach (var i in new[] { 0, 8 }) { Island.ShotState(true, i); await Task.Delay(3500); Snap(Island.ShellForShot, Path.Combine(dir, $"page{i}.png"), 880, 560); }
+                Exit(); return;
+            }
+            if (Environment.GetCommandLineArgs().Contains("v15"))
+            {
+                var S = Settings.S; S.PileMax = 90; S.FallSpeed = 1; S.GarTop = S.GarSides = true; S.Perf = 3; await Task.Delay(3000); foreach (var d in AudioOut.All()) Log("звук: " + d);
+                foreach (var (rate, line) in new[] { (2, false), (1, false), (2, true) })
+                {
+                    S.SnowRate = rate; S.PileShape = line ? 4 : 0; if (line) S.PileLine = Enumerable.Range(0, LineForm.Parts + 1).Select(i => (int)(230 + 130 * Math.Sin(i * .05))).ToArray(); Fx.Melt();
+                    for (int k = 0; k < 2; k++) { await Task.Delay(k == 0 ? 15000 : 30000); Fx.Shot(dir); File.Move(Path.Combine(dir, "fx-snow.png"), Path.Combine(dir, $"snow{rate}{(line ? "L" : "")}-{k}.png"), true); }
+                }
+                foreach (var r in new[] { new System.Drawing.Rectangle(0, 0, 1366, 768), new(0, 0, 2560, 1440), Scr.Bounds }) { Scr.Fake = r; CheckScreen(); await Task.Delay(1500); Log($"экран {r.Width}: эффекты {Fx.Area}; {Island.Where}"); Fx.Shot(dir); File.Move(Path.Combine(dir, "fx-snow.png"), Path.Combine(dir, $"screen{r.Width}.png"), true); }
+                Scr.Fake = null; Island.ShotState(false, 0); Log("центр: " + Island.Where); S.IslandX = .95; S.IslandY = 600; Island.ApplyLook(); await Task.Delay(400); Log("сдвинут: " + Island.Where); Island.ShotState(true, 0); await Task.Delay(900); Log("раскрыт: " + Island.Where); Island.ShotState(false, 0); await Task.Delay(700); Island.MoveHome();
+                Island.SetHidden(true); await Task.Delay(700); Log("скрыт: " + Island.Where); Snap(Island.ShellForShot, Path.Combine(dir, "notch.png"), 880, 40); Island.SetHidden(false); await Task.Delay(700); Log("показан: " + Island.Where);
+                var mn = Island.MenuForShot; await Task.Delay(500); Snap(mn, Path.Combine(dir, "menu.png"), 210, 210); Island.CloseForShot();
+                foreach (var i in new[] { 0, 8 }) { Island.ShotState(true, i); await Task.Delay(1200); Snap(Island.ShellForShot, Path.Combine(dir, $"page{i}.png"), 880, 560); }
+                Exit(); return;
+            }
             if (Environment.GetCommandLineArgs().Contains("grow"))
             {
                 // Как куча сама растёт до линии и до краёв экрана

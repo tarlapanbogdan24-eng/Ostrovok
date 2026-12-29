@@ -43,9 +43,9 @@ static class Walls
                 video = new MediaElement { Source = new Uri(f), LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Close, Stretch = Stretch.UniformToFill, Volume = S.WallVolume, IsMuted = S.WallVolume < .01 };
                 var v = video; v.MediaEnded += (_, _) => { v.Position = TimeSpan.FromMilliseconds(1); v.Play(); }; v.MediaFailed += (_, e) => { Program.Log("video: " + e.ErrorException?.Message); Error = "Windows не смогла открыть это видео. Попробуйте MP4 с кодеком H.264"; CloseLive(); }; view = v;
             }
-            else { gif = new GifImage(f, (int)Math.Min(1280, SystemParameters.PrimaryScreenWidth)) { Stretch = Stretch.UniformToFill }; view = gif; }
-            var b = System.Windows.Forms.Screen.PrimaryScreen.Bounds; var vs = System.Windows.Forms.SystemInformation.VirtualScreen;
-            win = new Window { Title = "Островок: обои", WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false, Background = Brushes.Black, Width = SystemParameters.PrimaryScreenWidth, Height = SystemParameters.PrimaryScreenHeight, Left = 0, Top = 0, Content = view, IsHitTestVisible = false };
+            else { gif = new GifImage(f, (int)Math.Min(1280, Scr.W)) { Stretch = Stretch.UniformToFill }; view = gif; }
+            var b = Scr.Bounds; var vs = System.Windows.Forms.SystemInformation.VirtualScreen;
+            win = new Window { Title = "Островок: обои", WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false, Background = Brushes.Black, Width = Scr.W, Height = Scr.H, Left = 0, Top = 0, Content = view, IsHitTestVisible = false };
             win.SourceInitialized += (_, _) =>
             {
                 var h = new WindowInteropHelper(win).Handle; Native.AddEx(h, Native.EX_TOOL | Native.EX_NOACTIVATE); var host = Native.WallpaperHost();

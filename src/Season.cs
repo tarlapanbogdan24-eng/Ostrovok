@@ -96,6 +96,15 @@ sealed unsafe partial class SnowForm
         tall = Math.Clamp(limit.Max() / 150, 1, 5); // высокая куча растёт быстрее, иначе её не дождаться
     }
 
+    float[] part = [];
+    /// <summary>Разглаживает поверхность. Сглаживается доля от предела, а не высота, поэтому нарисованная линия не расплывается.</summary>
+    void Smooth(int passes)
+    {
+        if (part.Length != W) part = new float[W]; for (int i = 0; i < W; i++) part[i] = limit[i] > 1 ? pile[i] / limit[i] : -1;
+        for (int p = 0; p < passes; p++) { float left = part[0]; for (int i = 1; i < W - 1; i++) { float c = part[i], a = left, b = part[i + 1]; left = c; if (c < 0) continue; if (a < 0) a = c; if (b < 0) b = c; part[i] = c + .25f * (a + b - 2 * c); } }
+        for (int i = 0; i < W; i++) if (part[i] >= 0) pile[i] = part[i] * limit[i];
+    }
+
     // ---------- ветер ----------
     public void Wind(bool strong)
     {

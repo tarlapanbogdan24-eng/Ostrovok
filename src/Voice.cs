@@ -127,7 +127,7 @@ static class Voice
         /// <summary>Показывает окно, когда браузеру нужно спросить разрешение на микрофон.</summary>
         public void Reveal(bool show)
         {
-            var h = Native.FindByTitle(Title); if (h == IntPtr.Zero) return; var b = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
+            var h = Native.FindByTitle(Title); if (h == IntPtr.Zero) return; var b = Scr.Work;
             if (show) { Native.SetWindowPos(h, (IntPtr)(-1), b.X + (b.Width - 460) / 2, b.Y + 120, 460, 330, 0x40); Native.SetForegroundWindow(h); } else Native.SetWindowPos(h, IntPtr.Zero, -3000, -3000, 460, 330, 0x14);
         }
         public async Task Talk(WebSocket s)

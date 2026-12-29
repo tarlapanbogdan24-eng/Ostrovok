@@ -20,9 +20,9 @@ static partial class Pages
     static (FrameworkElement, Action) AssistantPage()
     {
         // ---------- разговор ----------
-        var face = new PixelFace(76) { Cursor = Cursors.Hand }; face.MouseLeftButtonUp += (_, _) => Assistant.Toggle(); var box = Ui.Input("", 300); box.ToolTip = "Например: открой Chrome";
+        var face = new PixelFace(76) { Cursor = Cursors.Hand }; face.ToolTip = "Проверка микрофона и голоса"; face.MouseLeftButtonUp += (_, _) => Assistant.Test(); Program.Island.TestFace = face; var box = Ui.Input("", 300); box.ToolTip = "Например: открой Chrome";
         void Send() { var t = box.Text.Trim(); if (t == "") return; box.Text = ""; _ = Assistant.Run(t); } box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Send(); };
-        var last = Ui.Text("", 13, null, false, true); last.MaxHeight = 84; var said = Ui.Text("", 12, Ui.Dim); int ver = -1;
+        var last = Ui.Text("", 13, null, false, true); last.MaxHeight = 84; var said = Ui.Text("", 12, Ui.Dim, false, true); int ver = -1;
         var talk = Ui.Box(Ui.Cols("92 *", face, Ui.V(Ui.Wrap(Ui.TextBtn("Говорить", Assistant.Toggle, true, "\uE720"), Ui.TextBtn("Копировать ответ", () => { if (Assistant.LastAnswer != "") try { Clipboard.SetText(Assistant.LastAnswer); } catch { } }), Ui.TextBtn("Замолчать", Assistant.Silence)), Ui.H(box, Ui.Btn(Ui.Icon("\uE724", 13), Send).At(6)), said.At(0, 8), last.At(0, 2), Ui.Switch("Открывать вопросы в Google", null, () => S.AskGoogle, v => S.AskGoogle = v))));
         var hint = Ui.Text("Задайте любой вопрос, и ответ откроется в Google. А ещё: «Открой Chrome», «открой папку загрузки», «переведи на английский: где аптека», «громкость 30», «таймер на 10 минут», «кто такой Гагарин», «запиши купить хлеб», «закрой Spotify». Команды понятны на русском, украинском, румынском и английском. Для остальных языков фраза сначала переводится.", 12, Ui.Dim, false, true).At(0, 0, 0, 10);
 
@@ -74,14 +74,15 @@ static partial class Pages
         var hot = Ui.Box(Ui.V(Head("Сочетания клавиш"), Ui.Text("Работают из любой программы. Нажмите на поле, затем нажмите клавиши. Справа впишите любую команду словами. «Переведи на английский» без текста переводит то, что вы скопировали.", 12, Ui.Dim, false, true).At(0, 0, 0, 10), keys, add.At(0, 4)));
 
         // ---------- микрофон ----------
-        var ear = Ui.Box(Ui.V(Head("Микрофон"), Ui.Row("Распознавание", Voice.HasChrome ? "Chrome понимает точнее" : "Для лучшего качества установите Google Chrome", Ui.Seg(["Авто", "Chrome", "Edge"], S.Ear, v => S.Ear = v)),
+        var ear = Ui.Box(Ui.V(Head("Микрофон"), Ui.Switch("Ставить музыку на паузу", "Пока включён микрофон или говорит помощник. Потом она продолжится", () => S.PauseForMic, v => S.PauseForMic = v), Ui.Row("Распознавание", Voice.HasChrome ? "Chrome понимает точнее" : "Для лучшего качества установите Google Chrome", Ui.Seg(["Авто", "Chrome", "Edge"], S.Ear, v => S.Ear = v)),
             Ui.Switch("Держать наготове", "Помощник слушает сразу. Занимает 200–600 МБ памяти, микрофон при этом выключен", () => Voice.Ready, v => S.EarReady = v),
             Ui.Wrap(Ui.TextBtn("Спросить про микрофон заново", () => { Voice.ForgetMic(); Assistant.Toggle(); }), Ui.TextBtn("Настройки микрофона Windows", () => Commands.Shell("ms-settings:privacy-microphone"))).At(0, 8),
             Ui.Text("Островок слушает, только когда вы нажали на лицо, кнопку или сочетание клавиш. Звук уходит на распознавание в Google (Chrome) или Microsoft (Edge), текст ответа для живого голоса — в Microsoft, перевод — на mymemory.translated.net, имена и вопросы — в Википедию.", 11.5, Ui.Dim, false, true)));
 
         return (Scroll(Ui.V(talk, hint, look, speech, hot, ear)), () =>
         {
-            if (ver == Assistant.Version) return; ver = Assistant.Version; var h = Assistant.History; said.Text = h.LastOrDefault(x => x.Me).Text is { } q ? "Вы: " + q : "Нажмите на лицо и говорите"; last.Text = h.LastOrDefault(x => !x.Me).Text ?? "";
+            if (Assistant.Busy && Assistant.Line != null) { ver = -1; said.Text = Assistant.Testing ? "Проверка" : "Помощник"; last.Text = Assistant.Line; return; }
+            if (ver == Assistant.Version) return; ver = Assistant.Version; var h = Assistant.History; said.Text = h.LastOrDefault(x => x.Me).Text is { } q ? "Вы: " + q : "Большое лицо — проверка: скажите что-нибудь, и я повторю. Чтобы дать команду, нажмите на маленькое в углу"; last.Text = h.LastOrDefault(x => !x.Me).Text ?? "";
         });
     }
 }

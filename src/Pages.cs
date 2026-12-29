@@ -33,21 +33,31 @@ static partial class Pages
     // ---------- музыка ----------
     static (FrameworkElement, Action) Music()
     {
-        var cover = new CoverBox(148, 16); var title = Ui.Text("", 17, null, true); var artist = Ui.Text("", 13, Ui.Dim); var a = Ui.Text("", 11.5, Ui.Dim); var b = Ui.Text("", 11.5, Ui.Dim); b.HorizontalAlignment = HorizontalAlignment.Right;
+        var cover = new CoverBox(118, 14); var title = Ui.Text("", 17, null, true); var artist = Ui.Text("", 13, Ui.Dim); var a = Ui.Text("", 11.5, Ui.Dim); var b = Ui.Text("", 11.5, Ui.Dim); b.HorizontalAlignment = HorizontalAlignment.Right;
         var bar = new Bar(v => Media.Seek(v * Media.Duration)); var play = Ui.IconBtn("\uE768", 19, Media.Toggle, Ui.Accent, Ui.Dark); var icon = (TextBlock)play.Child;
         var ctl = Ui.H(Ui.IconBtn("\uE892", 17, Media.Prev).Tip("Предыдущая"), play.At(14, 0, 14), Ui.IconBtn("\uE893", 17, Media.Next).Tip("Следующая")); ctl.HorizontalAlignment = HorizontalAlignment.Center;
         var vol = new Bar(v => Volume.Value = v, true) { Value = Volume.Value }; var volRow = Ui.Cols("26 *", Ui.Icon("\uE767", 14, Ui.Dim), vol);
         var players = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center }; string pkey = null; int tick = 0;
         title.HorizontalAlignment = artist.HorizontalAlignment = HorizontalAlignment.Center; cover.HorizontalAlignment = HorizontalAlignment.Center;
-        var left = Ui.V(cover, title.At(0, 12), artist.At(0, 1, 0, 6), bar, Ui.Cols("* *", a, b), ctl.At(0, 4, 0, 8), volRow, players.At(0, 8));
-        var ly = new LyricsView(16); var w = Ui.Text("", 12.5, Ui.Dim); w.HorizontalAlignment = HorizontalAlignment.Right; var wi = new WeatherIcon(22);
-        var headR = Ui.H(wi, w.At(6)); headR.HorizontalAlignment = HorizontalAlignment.Right; var lh = Ui.Cols("* auto", Ui.Text("Слова", 15, null, true), headR);
-        var right = new DockPanel(); DockPanel.SetDock(lh, Dock.Top); right.Children.Add(lh); ly.Margin = new(0, 10, 0, 0); right.Children.Add(ly); var box = Ui.Box(right, 16); box.Margin = new(18, 0, 0, 0);
+        var left = Ui.V(cover, title.At(0, 12), artist.At(0, 1, 0, 6), bar, Ui.Cols("* *", a, b), ctl.At(0, 4, 0, 8), volRow, players.At(0, 8, 0, 6)); var outText = Ui.Text("", 12.5); outText.MaxWidth = 188; bool outs = false; Action flip = null; var outBtn = Ui.Btn(Ui.H(Ui.Icon("\uE7F5", 13, Ui.Accent).At(0, 0, 8), outText), () => flip()); outBtn.ToolTip = "Где играет музыка"; left.Children.Add(outBtn);
+        var headL = Ui.Text("Слова", 15, null, true); var outList = new StackPanel(); var outPane = Scroll(outList); outPane.Margin = new(0, 10, 0, 0); outPane.Visibility = Visibility.Collapsed; string okey = null; var ly = new LyricsView(16);
+        void ShowOuts(bool v) { outs = v; okey = null; headL.Text = v ? "Где играет музыка" : "Слова"; outPane.Visibility = v ? Visibility.Visible : Visibility.Collapsed; ly.Visibility = v ? Visibility.Collapsed : Visibility.Visible; Outs(); }
+        flip = () => ShowOuts(!outs);
+        void Outs()
+        {
+            var all = AudioOut.All(); outText.Text = all.FirstOrDefault(d => d.Current)?.Name ?? "Нет звуковых устройств"; if (!outs) return;
+            var k = string.Join("|", all); if (k == okey) return; okey = k; outList.Children.Clear();
+            foreach (var d in all) { var t = Ui.Text(d.Name, 13.5, d.Current ? Ui.Dark : Ui.Fg, d.Current); var b = Ui.Btn(Ui.V(t, Ui.Text(d.Via, 11.5, d.Current ? Ui.Dark : Ui.Dim)), () => { if (!d.Current) AudioOut.Use(d.Id); Outs(); }, d.Current ? Ui.Accent : null, 14, 12); b.Margin = new(0, 0, 0, 8); outList.Children.Add(b); }
+            outList.Children.Add(Ui.Wrap(Ui.TextBtn("Подключить по Bluetooth", () => Commands.Shell("ms-settings:bluetooth"), true, "\uE702"), Ui.TextBtn("Звук Windows", () => Commands.Shell("ms-settings:sound")), Ui.TextBtn("Назад к словам", () => ShowOuts(false))).At(0, 6));
+            outList.Children.Add(Ui.Text("Сюда переключается весь звук Windows. Bluetooth-колонка появится в списке, когда подключится.", 12, Ui.Dim, false, true));
+        } var w = Ui.Text("", 12.5, Ui.Dim); w.HorizontalAlignment = HorizontalAlignment.Right; var wi = new WeatherIcon(22);
+        var headR = Ui.H(wi, w.At(6)); headR.HorizontalAlignment = HorizontalAlignment.Right; var lh = Ui.Cols("* auto", headL, headR);
+        var right = new DockPanel(); DockPanel.SetDock(lh, Dock.Top); right.Children.Add(lh); ly.Margin = new(0, 10, 0, 0); var stack = new Grid(); stack.Children.Add(ly); stack.Children.Add(outPane); right.Children.Add(stack); var box = Ui.Box(right, 16); box.Margin = new(18, 0, 0, 0);
         return (Ui.Cols("236 *", left, box), () =>
         {
             cover.Update(); title.Text = Media.Has ? Media.Title : "Ничего не играет"; artist.Text = Media.Has ? Media.Artist : "Включите песню в Spotify, браузере или плеере"; artist.TextWrapping = Media.Has ? TextWrapping.NoWrap : TextWrapping.Wrap; artist.TextAlignment = TextAlignment.Center;
             bar.Value = Media.Duration > 0 ? Media.Position / Media.Duration : 0; a.Text = Ui.Time(Media.Position); b.Text = Ui.Time(Media.Duration); if (!Media.Has) a.Text = b.Text = "";
-            icon.Text = Media.Playing ? "\uE769" : "\uE768"; if (tick++ % 10 == 0) vol.Value = Volume.Value; ly.Update();
+            icon.Text = Media.Playing ? "\uE769" : "\uE768"; if (tick++ % 10 == 0) { vol.Value = Volume.Value; Outs(); } ly.Update();
             wi.Visibility = Weather.Ok ? Visibility.Visible : Visibility.Collapsed; wi.Set(Weather.Code, Weather.IsDay); w.Text = Weather.Ok ? $"{Weather.T(Weather.Temp)}, {Weather.Name(Weather.Code).ToLower()}" : "";
             var k = string.Join("|", Media.Players.Select(p => p.Id)) + "#" + S.Player; if (k == pkey) return; pkey = k; players.Children.Clear(); if (Media.Players.Count < 2 && S.Player == null) return;
             void Chip(string name, string id) { bool on = S.Player == id; var c = Ui.Btn(Ui.Text(name, 11.5, on ? Ui.Dark : Ui.Fg), () => { S.Player = id; Settings.Save(); }, on ? Ui.Accent : null, 9, 8); c.Margin = new(2); players.Children.Add(c); }
@@ -81,7 +91,7 @@ static partial class Pages
         FrameworkElement Spec(string k, string v) => Ui.Cols("150 *", Ui.Text(k, 13, Ui.Dim), Ui.Text(v, 13, null, false, true)).At(0, 3, 0, 3);
         FrameworkElement Live(string k, TextBlock v) => Ui.Cols("150 *", Ui.Text(k, 13, Ui.Dim), v).At(0, 3, 0, 3);
         var top = Ui.Cols("* 14 *", Ui.Box(Ui.V(c, r, d)), null, Ui.Box(Ui.V(Ui.Text("Нагрузка процессора, 90 секунд", 12, Ui.Dim).At(0, 0, 0, 10), graph)));
-        var b = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
+        var b = Scr.Bounds;
         var spec = Ui.Box(Ui.V(Head("Характеристики"), Spec("Процессор", Pc.CpuName), Spec("Видеокарта", Pc.GpuName), Spec("Память", $"{Math.Ceiling(Pc.RamTotal):0} ГБ"), Spec("Экран", $"{b.Width} × {b.Height}"), Spec("Система", Pc.Os), Live("Сеть", net), Live("Батарея", bat), Live("Время работы", up)));
         return (Scroll(Ui.V(top, spec)), () =>
         {
@@ -192,7 +202,7 @@ static partial class Pages
             Ui.Box(Ui.V(Head("Остров"), Ui.Switch("Открывать при наведении", "Если выключить, остров откроется по щелчку", () => S.OpenOnHover, v => S.OpenOnHover = v), Slide("Размер острова", null, .7, 1.3, () => S.IslandScale, v => { S.IslandScale = Math.Round(v * 20) / 20; Program.Island.ApplyLook(); }, v => $"{Math.Round(v * 20) * 5:0}%", false), Ui.Switch("Прятаться у вкладок браузера", "Наведите мышь на вкладки, и остров их освободит", () => S.HideAtTabs, v => S.HideAtTabs = v), Ui.Row("Цвет", null, colors), Ui.Switch("Запускать вместе с Windows", null, () => Settings.AutoStart, v => Settings.AutoStart = v))),
             Ui.Box(Ui.V(Head("Слова песен"), Ui.Switch("Показывать слова", "Название песни и исполнитель отправляются на сайт lrclib.net, чтобы найти текст", () => S.LyricsOn, v => { S.LyricsOn = v; Lyrics.Load(); }),
                 Ui.Row("Сдвиг слов", "Плюс, если слова опаздывают, минус, если спешат", Ui.H(Ui.IconBtn("\uE738", 11, () => Sh(-.2)), shift, Ui.IconBtn("\uE710", 11, () => Sh(.2)))))),
-            Ui.Wrap(Ui.TextBtn("Закрыть Островок", Program.Exit, false, "\uE7E8")), Ui.Text("Островок 1.4. Бесплатно, без подписки. Погода: Open-Meteo. Слова: LRCLIB.", 11.5, Ui.Dim))), null);
+            Ui.Wrap(Ui.TextBtn("Закрыть Островок", Program.Exit, false, "\uE7E8")), Ui.Text("Островок 1.5. Бесплатно, без подписки. Погода: Open-Meteo. Слова: LRCLIB.", 11.5, Ui.Dim))), null);
     }
 }
 

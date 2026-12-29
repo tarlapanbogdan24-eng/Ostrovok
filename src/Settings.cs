@@ -35,6 +35,11 @@ class Settings
     public bool GarInApps { get; set; }
     public bool HideAtTabs { get; set; } = true;
     public double IslandScale { get; set; } = 1;
+    /// <summary>Место острова: доля ширины экрана (−1 — по центру) и отступ сверху.</summary>
+    public double IslandX { get; set; } = -1;
+    public double IslandY { get; set; }
+    public bool IslandHidden { get; set; }
+    public bool PauseForMic { get; set; } = true;
 
     public bool GarIsland { get; set; } = true;
     public bool GarTop { get; set; }

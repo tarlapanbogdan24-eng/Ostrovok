@@ -17,6 +17,8 @@ static class Assistant
     public static bool Busy => Now != Mood.Idle || DateTime.Now < until;
     public static readonly List<(bool Me, string Text)> History = new(); public static int Version; public static string LastAnswer = "";
     static DateTime until; static int job;
+    /// <summary>Идёт разговор: от включения микрофона до конца ответа вслух. На это время музыка стоит на паузе.</summary>
+    public static bool Talking { get; private set; } public static bool Testing { get; private set; }
     static Settings S => Settings.S;
 
     /// <summary>Текст на языке помощника. Для остальных языков переводится с английского.</summary>
@@ -33,15 +35,28 @@ static class Assistant
         if (Now == Mood.Speaking) { Voice.Hush(); }
         _ = Listen();
     }
-    public static void Silence() { job++; Voice.Hush(); Voice.Cancel(); Bubble = null; Show(Mood.Idle, null); }
+    public static void Silence() { job++; Talking = Testing = false; Voice.Hush(); Voice.Cancel(); Bubble = null; Show(Mood.Idle, null); }
 
-    static async Task Listen()
+    /// <summary>Проверка прямо в меню: слушает, показывает услышанное и повторяет голосом. Команды не выполняет.</summary>
+    public static void Test() { if (Now is Mood.Starting or Mood.Listening) Toggle(); else { if (Now == Mood.Speaking) Voice.Hush(); _ = Listen(true); } }
+
+    static async Task Listen(bool test = false)
     {
-        int my = ++job; Voice.Hush(); Bubble = null; Program.Island.Collapse();
+        int my = ++job; Testing = test; Talking = true;
+        try { await Hear(my, test); } finally { if (my == job) { Talking = Testing = false; Program.Island.AssistantChanged(); } }
+    }
+    static async Task Hear(int my, bool test)
+    {
+        Voice.Hush(); Bubble = null; if (!test) Program.Island.Collapse();
         Show(Mood.Starting, L("Включаю микрофон…", "Вмикаю мікрофон…", "Pornesc microfonul…", "Starting the microphone…"));
         var h = await Voice.Listen(S.AsstLang, ready => { if (my == job && Now is Mood.Starting or Mood.Listening) Show(ready ? Mood.Listening : Mood.Starting, ready ? L("Говорите…", "Говоріть…", "Vorbiți…", "Listening…") : Line); },
             t => { if (my == job && t != "") Show(Mood.Listening, t); }, v => { if (my == job) Level = Level * .4 + v * .6; });
-        if (my != job) return; if (h.Texts.Length > 0) { await Run(h.Texts); return; }
+        if (my != job) return; if (h.Texts.Length > 0 && !test) { await Run(h.Texts); return; }
+        if (h.Texts.Length > 0)
+        {
+            var t = L("Я услышал: ", "Я почув: ", "Am auzit: ", "I heard: ") + h.Texts[0]; Remember(true, h.Texts[0]); Remember(false, t); Show(Mood.Thinking, t);
+            await Voice.Speak(t, S.AsstLang is "ru" or "uk" or "ro" ? S.AsstLang : "en", () => { if (my == job) Show(Mood.Speaking, t); }); if (my == job) Show(Mood.Idle, t, 4); return;
+        }
         if (h.Error == "cancel") { Show(Mood.Idle, null); return; }
         Program.Log("listen: " + h.Error);
         Show(Mood.Idle, h.Error switch
@@ -58,7 +73,11 @@ static class Assistant
     public static Task Run(string text, bool typed = true) => Run([text], typed);
     static async Task Run(string[] texts, bool typed = false)
     {
-        int my = ++job; Bubble = null; Voice.Hush(); Remember(true, texts[0]); Show(Mood.Thinking, texts[0]); Commands.Answer a;
+        int my = ++job; Talking = !typed || S.SpeakOn; try { await Answer(my, texts); } finally { if (my == job) Talking = false; }
+    }
+    static async Task Answer(int my, string[] texts)
+    {
+        Bubble = null; Voice.Hush(); Remember(true, texts[0]); Show(Mood.Thinking, texts[0]); Commands.Answer a;
         try { a = await Commands.Do(texts); }
         catch (Exception e) { Program.Log("command: " + e); a = new(L("Не получилось. Попробуйте ещё раз", "Не вийшло. Спробуйте ще раз", "Nu a mers. Încercați din nou", "That didn't work. Try again")); }
         if (my != job) return; if (a == null) { Show(Mood.Idle, null); return; }
@@ -72,7 +91,7 @@ static class Assistant
     public static async void Sample(string lang)
     {
         int my = ++job; var t = lang switch { "ru" => "Привет! Я ваш помощник. Чем помочь?", "uk" => "Привіт! Я ваш помічник. Чим допомогти?", "ro" => "Bună! Sunt asistentul tău. Cu ce te pot ajuta?", "en" => "Hi! I'm your assistant. How can I help?", "pl" => "Cześć! Jestem twoim asystentem. W czym mogę pomóc?", "bg" => "Здравей! Аз съм твоят помощник. С какво да помогна?", "cs" => "Ahoj! Jsem tvůj asistent. S čím mohu pomoci?", "sk" => "Ahoj! Som tvoj asistent. S čím môžem pomôcť?", "sr" => "Здраво! Ја сам твој помоћник. Како могу да помогнем?", "hr" => "Bok! Ja sam tvoj pomoćnik. Kako mogu pomoći?", _ => "Živjo! Sem tvoj pomočnik. Kako lahko pomagam?" };
-        Voice.Hush(); Bubble = null; Show(Mood.Thinking, t); await Voice.Speak(t, lang, () => { if (my == job) Show(Mood.Speaking, t); }); if (my == job) Show(Mood.Idle, null);
+        Voice.Hush(); Bubble = null; Talking = true; Show(Mood.Thinking, t); await Voice.Speak(t, lang, () => { if (my == job) Show(Mood.Speaking, t); }); if (my == job) { Talking = false; Show(Mood.Idle, null); }
     }
 
     /// <summary>Пять раз в секунду: убирает ответ, когда его время вышло.</summary>

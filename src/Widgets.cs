@@ -20,7 +20,7 @@ class WidgetWindow : Window
             var h = new WindowInteropHelper(this).Handle; Native.AddEx(h, Native.EX_TOOL | (typing ? 0 : Native.EX_NOACTIVATE));
             hwnd = h; HwndSource.FromHwnd(h).AddHook(Hook); ready = true; Anchor(Native.DesktopHost());
         };
-        MouseLeftButtonDown += (_, e) => { if (St.Locked || e.ButtonState != MouseButtonState.Pressed) return; try { DragMove(); } catch { } KeepVisible(); St.X = Left; St.Y = Top; Settings.Save(); };
+        MouseLeftButtonDown += (_, e) => { if (St.Locked || e.ButtonState != MouseButtonState.Pressed) return; try { DragMove(); } catch { } St.X = Left; St.Y = Top; KeepVisible(); St.X = Left; St.Y = Top; Settings.Save(); };
         PreviewMouseWheel += (_, e) => { if (Keyboard.Modifiers == ModifierKeys.Control) { Resize(e.Delta > 0 ? 1.08 : 1 / 1.08); e.Handled = true; } };
         ContextMenu = new ContextMenu(); ContextMenuOpening += (_, _) => FillMenu(); FillMenu(); Loaded += (_, _) => KeepVisible();
     }
@@ -39,10 +39,12 @@ class WidgetWindow : Window
         if (m == 0x21 && !typing) { done = true; return (IntPtr)3; } // щелчок не отбирает фокус у текущей программы
         return IntPtr.Zero;
     }
-    void KeepVisible()
+    /// <summary>Не даёт виджету остаться за краем, когда экран стал меньше. Сохранённое место не меняется, поэтому на большом экране он вернётся.</summary>
+    public void KeepVisible()
     {
-        double w = SystemParameters.PrimaryScreenWidth, h = SystemParameters.PrimaryScreenHeight; double vl = SystemParameters.VirtualScreenLeft, vr = vl + SystemParameters.VirtualScreenWidth;
-        if (Left + 60 > vr || Left + ActualWidth - 60 < vl) Left = Math.Clamp(Left, 0, w - 80); if (Top < 0) Top = 0; if (Top > Math.Max(h, SystemParameters.VirtualScreenHeight) - 60) Top = h - ActualHeight - 60;
+        double w = Math.Max(60, ActualWidth), h = Math.Max(60, ActualHeight), vl = SystemParameters.VirtualScreenLeft, vt = SystemParameters.VirtualScreenTop, vr = Math.Max(Scr.W, vl + SystemParameters.VirtualScreenWidth), vb = Math.Max(Scr.H, vt + SystemParameters.VirtualScreenHeight); bool onPrimary = St.X >= 0 && St.X < Scr.W;
+        bool fits = onPrimary ? St.X + w <= Scr.W + 20 && St.Y >= 0 && St.Y + h <= Scr.H + 20 : St.X >= vl && St.X + w <= vr && St.Y >= vt && St.Y + h <= vb;
+        double x = fits ? St.X : Math.Clamp(St.X, 0, Math.Max(0, Scr.W - w)), y = fits ? St.Y : Math.Clamp(St.Y, 0, Math.Max(0, Scr.WorkBottom - h)); if (Math.Abs(Left - x) > .5) Left = x; if (Math.Abs(Top - y) > .5) Top = y;
     }
     void Resize(double k) { St.Scale = Math.Clamp(St.Scale * k, .5, 2.6); scale.ScaleX = scale.ScaleY = St.Scale; Settings.Save(); }
     void FillMenu()
@@ -77,12 +79,13 @@ static class Widgets
         try { var (v, u) = i.Make(); var w = new WidgetWindow(s, v, u, i.Bare, i.Typing); open[s.Id] = w; w.Tick(); w.Show(); } catch (Exception e) { Program.Log("widget: " + e); open.Remove(s.Id); }
     }
     public static void Close(string id) { if (open.Remove(id, out var w)) w.Close(); Settings.S.Widgets.RemoveAll(s => s.Id == id); Settings.Save(); }
+    public static void ScreenChanged() { foreach (var w in open.Values) w.KeepVisible(); }
     public static void Reopen() { foreach (var w in open.Values.ToList()) try { w.Close(); } catch { } open.Clear(); OpenSaved(); }
     public static void Tick() { if (open.Count > 0) { var host = Native.DesktopHost(); foreach (var w in open.Values) w.Anchor(host); } foreach (var w in open.Values.ToList()) w.Tick(); }
     /// <summary>Свободное место: справа налево, сверху вниз, чтобы не закрывать значки слева.</summary>
     static (double, double) FreeSpot()
     {
-        double W = SystemParameters.PrimaryScreenWidth, H = SystemParameters.WorkArea.Height; const double w = 285, h = 215; var used = open.Values.Select(o => new Rect(o.Left, o.Top, Math.Max(60, o.ActualWidth), Math.Max(60, o.ActualHeight))).ToList();
+        double W = Scr.W, H = Scr.WorkBottom; const double w = 285, h = 215; var used = open.Values.Select(o => new Rect(o.Left, o.Top, Math.Max(60, o.ActualWidth), Math.Max(60, o.ActualHeight))).ToList();
         for (double x = W - w; x >= 0; x -= w) for (double y = 60; y + h <= H; y += h) if (!used.Any(r => r.IntersectsWith(new(x, y, w - 20, h - 20)))) return (x, y);
         return (W / 2 - 100 + rnd.Next(-150, 150), H / 2 - 100 + rnd.Next(-80, 80));
     }

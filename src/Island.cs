@@ -33,8 +33,13 @@ class Island : Window
         mini = Ui.H(face, time, cover, line, eq, wIcon, temp, focus, mic); mini.HorizontalAlignment = HorizontalAlignment.Center; mini.VerticalAlignment = VerticalAlignment.Top; mini.Height = MiniH;
         inner.Children.Add(mini);
         shell = new Border { Background = Ui.B("#F50A0B10"), BorderBrush = Ui.B("#26FFFFFF"), BorderThickness = new(1), CornerRadius = new(19), Child = inner, ClipToBounds = true, Width = miniW, Height = MiniH };
-        root.Children.Add(garland); root.Children.Add(preview); root.Children.Add(bubble); root.Children.Add(shell); root.Children.Add(pet); Content = root;
-        shell.SizeChanged += (_, _) => Arrange(); openT.Tick += (_, _) => { openT.Stop(); if (!Assistant.Busy) Expand(); }; closeT.Tick += (_, _) => { closeT.Stop(); if (!Pinned && !shell.IsMouseOver && !pet.IsMouseOver) Collapse(); };
+        root.Children.Add(garland); root.Children.Add(preview); root.Children.Add(bubble); root.Children.Add(shell); root.Children.Add(pet); root.Children.Add(notch); root.RenderTransform = slide; Content = root;
+        notch.MouseLeftButtonUp += (_, _) => SetHidden(false); notch.MouseEnter += (_, _) => { notch.Height = 13; notch.Background = Ui.B("#F5262A36"); }; notch.MouseLeave += (_, _) => { notch.Height = 9; notch.Background = Ui.B("#F50A0B10"); };
+        MouseRightButtonUp += (_, e) => { for (var d = e.OriginalSource as DependencyObject; d is Visual; d = VisualTreeHelper.GetParent(d)) if (d is TextBox) return; e.Handled = true; if (moving) EndMove(); else OpenMenu(); };
+        shell.PreviewMouseLeftButtonDown += (_, e) => { if (!moving) return; e.Handled = true; var (mx, my) = Scr.Mouse; grabX = mx - (Left + center * zoom.ScaleX); grabY = my - Top; dragging = true; shell.CaptureMouse(); };
+        shell.PreviewMouseMove += (_, _) => { if (dragging) Drag(); };
+        shell.PreviewMouseLeftButtonUp += (_, e) => { if (!moving) return; e.Handled = true; if (dragging) EndMove(); };
+        shell.SizeChanged += (_, _) => Arrange(); openT.Tick += (_, _) => { openT.Stop(); if (!Assistant.Busy && !moving && !menu.IsOpen) Expand(); }; closeT.Tick += (_, _) => { closeT.Stop(); if (!Pinned && !shell.IsMouseOver && !pet.IsMouseOver) Collapse(); };
         shell.MouseEnter += (_, _) => { closeT.Stop(); if (!Expanded && Settings.S.OpenOnHover) openT.Start(); };
         shell.MouseLeave += (_, _) => { openT.Stop(); if (Expanded) closeT.Start(); };
         shell.MouseLeftButtonUp += (_, _) => { if (!Expanded) { openT.Stop(); Expand(); } };
@@ -42,23 +47,79 @@ class Island : Window
         SourceInitialized += (_, _) =>
         {
             hwnd = new WindowInteropHelper(this).Handle; Native.AddEx(hwnd, Native.EX_TOOL); uint created = Native.RegisterWindowMessage("TaskbarCreated");
-            HwndSource.FromHwnd(hwnd).AddHook((IntPtr h, int m, IntPtr w, IntPtr l, ref bool done) => { if (m == 0x312) { done = true; Hotkeys.Fire((int)w); } else if (m == created) Program.ExplorerRestarted(); else if (m == 0x7E) Dispatcher.BeginInvoke(() => { Place(); Fx.Rebuild(); }); return IntPtr.Zero; }); Hotkeys.Attach(hwnd);
+            HwndSource.FromHwnd(hwnd).AddHook((IntPtr h, int m, IntPtr w, IntPtr l, ref bool done) => { if (m == 0x312) { done = true; Hotkeys.Fire((int)w); } else if (m == created) Program.ExplorerRestarted(); else if (m == 0x7E) Program.DisplayChanged(); return IntPtr.Zero; }); Hotkeys.Attach(hwnd);
         };
         Closing += (_, e) => { if (!Program.Exiting) e.Cancel = true; };
         ApplyLook();
     }
 
-    void Place() { zoom.ScaleX = zoom.ScaleY = Settings.S.IslandScale; Width = WinW * zoom.ScaleX; Left = (SystemParameters.PrimaryScreenWidth - Width) / 2; }
+    // ---------- место на экране ----------
+    double center = WinW / 2;
+    void Place()
+    {
+        double k = zoom.ScaleX = zoom.ScaleY = Settings.S.IslandScale, w = Scr.W, cx = Settings.S.IslandX < 0 ? w / 2 : Settings.S.IslandX * w; Width = WinW * k;
+        Left = Math.Clamp(cx - Width / 2, Math.Min(0, w - Width), Math.Max(0, w - Width)); center = (cx - Left) / k;
+    }
+    /// <summary>Левый край части острова шириной w: она стоит под выбранной точкой, но не вылезает за экран.</summary>
+    double LeftOf(double w) => Math.Clamp(center - w / 2, 6, Math.Max(6, WinW - w - 6));
+    void PlaceTop(double height) => Top = hidden ? 0 : Math.Max(0, Math.Min(Settings.S.IslandY, Scr.WorkBottom - height));
+
+    bool moving, dragging; double grabX, grabY;
+    public void BeginMove() { SetHidden(false); Collapse(); moving = true; shell.Cursor = Cursors.SizeAll; Tick(); }
+    void EndMove() { moving = dragging = false; shell.ReleaseMouseCapture(); shell.Cursor = null; Settings.Save(); Tick(); }
+    public void MoveHome() { Settings.S.IslandX = -1; Settings.S.IslandY = 0; Settings.Save(); moving = false; shell.Cursor = null; ApplyLook(); Tick(); }
+    void Drag()
+    {
+        var (mx, my) = Scr.Mouse; double k = zoom.ScaleX, half = miniW * k / 2; double x = Math.Clamp(mx - grabX, half, Math.Max(half, Scr.W - half)), y = Math.Clamp(my - grabY, 0, Math.Max(0, Scr.WorkBottom - (TopGap + MiniH + 6) * k));
+        if (Math.Abs(x - Scr.W / 2) < 14) x = Scr.W / 2; if (y < 10) y = 0; Settings.S.IslandX = Math.Abs(x - Scr.W / 2) < 1 ? -1 : x / Scr.W; Settings.S.IslandY = y; Place(); FitWindow(); Arrange();
+    }
+
+    // ---------- скрытый остров и «чёлка» ----------
+    readonly Border notch = new() { Height = 9, CornerRadius = new(0, 0, 9, 9), Background = Ui.B("#F50A0B10"), BorderBrush = Ui.B("#45FFFFFF"), BorderThickness = new(1, 0, 1, 1), Cursor = Cursors.Hand, Visibility = Visibility.Collapsed, ToolTip = "Показать остров" };
+    readonly TranslateTransform slide = new(); bool hidden;
+    public void SetHidden(bool v) { if (Settings.S.IslandHidden != v) { Settings.S.IslandHidden = v; Settings.Save(); } UpdateHidden(); }
+    /// <summary>Скрытый остров ненадолго выходит, когда помощник слушает или отвечает.</summary>
+    public void UpdateHidden()
+    {
+        bool v = Settings.S.IslandHidden && !Expanded && !moving && !(Assistant.Busy && !Assistant.Testing); if (v == hidden) return; hidden = v; openT.Stop();
+        void Slide(double from, double to, Action done = null) { var a = new System.Windows.Media.Animation.DoubleAnimation(from, to, TimeSpan.FromMilliseconds(Settings.S.Perf == 0 ? 0 : 240)) { EasingFunction = new System.Windows.Media.Animation.CubicEase() }; if (done != null) a.Completed += (_, _) => done(); slide.BeginAnimation(TranslateTransform.YProperty, a); }
+        if (v) Slide(0, -(TopGap + MiniH + 80), () => { if (hidden) ShowParts(); }); else { ShowParts(); Slide(-(TopGap + MiniH + 40), 0); }
+    }
+    void ShowParts()
+    {
+        var on = hidden ? Visibility.Collapsed : Visibility.Visible; shell.Visibility = on; pet.Visibility = Settings.S.PetOn ? on : Visibility.Collapsed; garland.Visibility = Settings.S.GarIsland ? on : Visibility.Collapsed; notch.Visibility = hidden ? Visibility.Visible : Visibility.Collapsed;
+        if (hidden) { slide.BeginAnimation(TranslateTransform.YProperty, null); slide.Y = 0; } FitWindow(); Arrange();
+    }
+
+    // ---------- меню по правой кнопке ----------
+    readonly System.Windows.Controls.Primitives.Popup menu = new() { StaysOpen = true, AllowsTransparency = true, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint, PopupAnimation = System.Windows.Controls.Primitives.PopupAnimation.Fade }; DateTime menuAt;
+    void OpenMenu()
+    {
+        openT.Stop(); closeT.Stop(); var list = new StackPanel { Width = 190 };
+        void Add(string icon, string name, Action a) { var ic = Ui.Icon(icon, 14); ic.Width = 18; var b = new Border { CornerRadius = new(9), Padding = new(11, 8, 11, 8), Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = Ui.H(ic.At(0, 0, 11), Ui.Text(name, 13.5)) }; b.MouseEnter += (_, _) => b.Background = Ui.Hover; b.MouseLeave += (_, _) => b.Background = Brushes.Transparent; b.MouseLeftButtonUp += (_, e) => { e.Handled = true; CloseMenu(); a(); }; list.Children.Add(b); }
+        if (hidden) Add("\uE7B3", "Показать", () => SetHidden(false)); else Add("\uE70E", "Скрыть", () => { Collapse(); SetHidden(true); });
+        Add("\u2725", "Двигать", BeginMove); if (Settings.S.IslandX >= 0 || Settings.S.IslandY > 0) Add("\uE80F", "Вернуть на место", MoveHome);
+        Add("\uE72C", "Перезапустить", Program.Restart); Add("\uE7E8", "Отключить", Program.Exit);
+        menu.Child = new Border { Background = Ui.B("#FA14161D"), BorderBrush = Ui.B("#30FFFFFF"), BorderThickness = new(1), CornerRadius = new(14), Padding = new(6), Child = list }; Pinned = true; menuAt = DateTime.Now; menu.IsOpen = false; menu.IsOpen = true;
+    }
+    void CloseMenu() { if (!menu.IsOpen) return; menu.IsOpen = false; Pinned = false; if (Expanded) closeT.Start(); }
+    /// <summary>Большое лицо на странице помощника: оживает вместе с остальными.</summary>
+    public PixelFace TestFace;
     double TopGap => Settings.S.PetOn && Settings.S.PetPose == 1 ? PetView.BaseH * Settings.S.PetSize - 6 : 6;
 
     public void ApplyLook()
     {
         var s = Settings.S; pet.Visibility = s.PetOn ? Visibility.Visible : Visibility.Collapsed; garland.Visibility = s.GarIsland ? Visibility.Visible : Visibility.Collapsed; pet.Reload(); pet.Step(0);
-        animT.Interval = TimeSpan.FromMilliseconds(new[] { 500, 90, 55, 33 }[s.Perf]); animT.Start(); Place(); FitWindow(); Arrange(); garland.InvalidateVisual();
+        animT.Interval = TimeSpan.FromMilliseconds(new[] { 500, 90, 55, 33 }[s.Perf]); animT.Start(); Place(); ShowParts(); garland.InvalidateVisual();
     }
 
     /// <summary>В свёрнутом виде окно маленькое: так перерисовка почти бесплатна.</summary>
-    void FitWindow() => Height = Expanded ? (page == 3 ? SystemParameters.PrimaryScreenHeight : Math.Min(SystemParameters.PrimaryScreenHeight, 640 * zoom.ScaleX)) : (TopGap + MiniH + Math.Max(PetView.BaseH * Settings.S.PetSize + 24, bubble.Visibility == Visibility.Visible ? bubble.DesiredSize.Height + BubbleGap + 6 : 0)) * zoom.ScaleX;
+    void FitWindow()
+    {
+        double k = zoom.ScaleX, need = Expanded ? (TopGap + FullH + 34) * k : bubble.Visibility == Visibility.Visible ? (TopGap + MiniH + BubbleGap + bubble.DesiredSize.Height + 6) * k : (TopGap + MiniH + 4) * k;
+        PlaceTop(need); Height = hidden ? 14 * k : WantHeight();
+    }
+    double WantHeight() => Expanded ? (page == 3 ? Scr.H : Math.Min(Scr.H, 640 * zoom.ScaleX)) : (TopGap + MiniH + Math.Max(PetView.BaseH * Settings.S.PetSize + 24, bubble.Visibility == Visibility.Visible ? bubble.DesiredSize.Height + BubbleGap + 6 : 0)) * zoom.ScaleX;
 
     double BubbleGap => Settings.S.PetOn && Settings.S.PetPose == 0 ? PetView.BaseH * Settings.S.PetSize - 2 : 28;
     /// <summary>Помощник что-то сказал или начал слушать.</summary>
@@ -66,7 +127,7 @@ class Island : Window
     {
         bool show = Assistant.Bubble != null && !Expanded; if (show) { bubbleText.Text = Assistant.Bubble; bubble.Measure(new(504, double.PositiveInfinity)); }
         var v = show ? Visibility.Visible : Visibility.Collapsed; if (bubble.Visibility != v) { bubble.Visibility = v; if (show) { bubble.Opacity = 0; bubble.Anim(OpacityProperty, 1, 200); } }
-        if (show) bubble.Measure(new(504, double.PositiveInfinity)); FitWindow(); Arrange(); if (Assistant.Busy) Program.ShowForAssistant(); face.InvalidateVisual(); bigFace.InvalidateVisual(); Tick();
+        if (show) bubble.Measure(new(504, double.PositiveInfinity)); FitWindow(); Arrange(); if (Assistant.Busy) Program.ShowForAssistant(); face.InvalidateVisual(); bigFace.InvalidateVisual(); TestFace?.InvalidateVisual(); if (!Expanded) UpdateHidden(); Tick();
     }
 
     // ---------- прятаться и показываться ----------
@@ -93,31 +154,31 @@ class Island : Window
         if (wanted == null || !Expanded) return; var w = wanted; previewN++;
         try
         {
-            var (v, u) = w.Make(); previewTick = u; u?.Invoke(); double top = TopGap + FullH + 32, room = Math.Max(70, SystemParameters.WorkArea.Bottom / zoom.ScaleY - top - 8);
+            var (v, u) = w.Make(); previewTick = u; u?.Invoke(); double top = TopGap + FullH + 32, room = Math.Max(70, (Scr.WorkBottom - Top) / zoom.ScaleY - top - 8);
             preview.Child = new Viewbox { StretchDirection = StretchDirection.DownOnly, MaxHeight = room, MaxWidth = 520, Child = new Border { Child = v, CornerRadius = new(20), Padding = new(w.Bare ? 4 : 16), Background = w.Bare ? Brushes.Transparent : Ui.WidgetBg } };
-            preview.Measure(new(double.PositiveInfinity, double.PositiveInfinity)); Canvas.SetLeft(preview, (WinW - preview.DesiredSize.Width) / 2); Canvas.SetTop(preview, top); preview.Anim(OpacityProperty, 1, 180);
+            preview.Measure(new(double.PositiveInfinity, double.PositiveInfinity)); Canvas.SetLeft(preview, LeftOf(preview.DesiredSize.Width)); Canvas.SetTop(preview, top); preview.Anim(OpacityProperty, 1, 180);
         }
         catch (Exception e) { Program.Log("preview: " + e.Message); }
     }
 
     void Arrange()
     {
-        double w = shell.ActualWidth > 0 ? shell.ActualWidth : miniW, h = shell.ActualHeight > 0 ? shell.ActualHeight : MiniH, x = (WinW - w) / 2, y = TopGap;
+        double w = shell.ActualWidth > 0 ? shell.ActualWidth : miniW, h = shell.ActualHeight > 0 ? shell.ActualHeight : MiniH, x = LeftOf(w), y = TopGap; if (hidden && notch.Visibility == Visibility.Visible) { notch.Width = miniW; Canvas.SetLeft(notch, LeftOf(miniW)); Canvas.SetTop(notch, 0); return; }
         Canvas.SetLeft(shell, x); Canvas.SetTop(shell, y); Canvas.SetLeft(garland, x); Canvas.SetTop(garland, y + h - 1); if (Math.Abs(garland.W - w) > .5) { garland.W = w; garland.InvalidateVisual(); }
-        Canvas.SetLeft(pet, x + w - pet.Width - 18); Canvas.SetTop(pet, Settings.S.PetPose == 1 ? y - pet.Height + 2 : y + h - 6); Canvas.SetLeft(bubble, (WinW - bubble.DesiredSize.Width) / 2); Canvas.SetTop(bubble, y + h + BubbleGap);
+        Canvas.SetLeft(pet, x + w - pet.Width - 18); Canvas.SetTop(pet, Settings.S.PetPose == 1 ? y - pet.Height + 2 : y + h - 6); Canvas.SetLeft(bubble, LeftOf(bubble.DesiredSize.Width)); Canvas.SetTop(bubble, y + h + BubbleGap);
     }
 
     void AnimStep()
     {
-        var now = DateTime.Now; double dt = Math.Min(.2, (now - animLast).TotalSeconds); animLast = now; if (!IsVisible) return;
-        if (Settings.S.PetOn) pet.Step(dt); if (Expanded) bigFace.Step(dt); else face.Step(dt); if (!Expanded && Media.Playing && Settings.S.Perf > 0) eq.Step();
+        var now = DateTime.Now; double dt = Math.Min(.2, (now - animLast).TotalSeconds); animLast = now; if (menu.IsOpen && (now - menuAt).TotalMilliseconds > 350 && Native.MouseDown && !menu.Child.IsMouseOver) CloseMenu(); if (!IsVisible || hidden) return;
+        if (Settings.S.PetOn) pet.Step(dt); if (Expanded) { bigFace.Step(dt); if (page == Pages.Helper) TestFace?.Step(dt); } else face.Step(dt); if (!Expanded && Media.Playing && Settings.S.Perf > 0) eq.Step();
         if (Settings.S.GarIsland && Settings.S.GarMode > 0 && Settings.S.Perf > 0 && ++garTick * animT.Interval.TotalMilliseconds > 280) { garTick = 0; garland.InvalidateVisual(); }
     }
 
     // ---------- раскрытие ----------
     public void Expand(int? p = null)
     {
-        if (p is { } n) page = n; if (full == null) BuildFull(); Select(page); if (Expanded) return; Expanded = true; bubble.Visibility = Visibility.Collapsed; FitWindow();
+        if (Settings.S.IslandHidden) SetHidden(false); if (p is { } n) page = n; if (full == null) BuildFull(); Select(page); if (Expanded) return; Expanded = true; bubble.Visibility = Visibility.Collapsed; FitWindow();
         full.Visibility = Visibility.Visible; full.IsHitTestVisible = true; full.Anim(OpacityProperty, 1, 260); mini.Anim(OpacityProperty, 0, 120); mini.IsHitTestVisible = false;
         shell.CornerRadius = new(26); shell.Anim(WidthProperty, FullW, 300); shell.Anim(HeightProperty, FullH, 300); Tick();
     }
@@ -134,8 +195,9 @@ class Island : Window
     {
         var n = DateTime.Now; string clock = n.ToString("HH:mm"); if (time.Text != clock) time.Text = clock;
         if (Expanded) { railTime.Text = clock; railDate.Text = n.ToString("ddd, d MMMM", Ui.Ru); if (pages.TryGetValue(page, out var pg)) pg.Update?.Invoke(); if (++previewStep % 5 == 0) previewTick?.Invoke(); return; }
-        cover.Update(); string text; bool showWeather = false, big = false; var left = NewYear.FireAt - n;
+        UpdateHidden(); cover.Update(); string text; bool showWeather = false, big = false; var left = NewYear.FireAt - n;
         if (Settings.S.FireAuto && left > TimeSpan.Zero && left.TotalSeconds <= 60) { int sec = (int)Math.Ceiling(left.TotalSeconds); big = sec <= 10; text = big ? sec.ToString() : (Settings.S.FireNoon ? "До салюта: " : "До Нового года: ") + sec; }
+        else if (moving) text = "Перетащите меня, куда нужно";
         else if (Assistant.Line != null) text = Assistant.Line;
         else if (flash != null && n < flashEnd) text = flash;
         else if (Fx.Sculpt) text = "Лепим снеговика";
@@ -149,7 +211,7 @@ class Island : Window
         line.FontSize = big ? 22 : 13.5; line.FontWeight = big ? FontWeights.Bold : FontWeights.Normal; line.Foreground = big ? Ui.Accent : Ui.Fg;
         if (line.Text != text) { line.Text = text; line.BeginAnimation(OpacityProperty, null); line.Opacity = .15; line.Anim(OpacityProperty, 1, 260); }
         mini.Measure(new(double.PositiveInfinity, MiniH)); double w = Math.Clamp(mini.DesiredSize.Width + 34, 150, 680);
-        if (Math.Abs(w - miniW) > 3) { miniW = w; shell.Anim(WidthProperty, w, 260); }
+        if (Math.Abs(w - miniW) > 3) { miniW = w; if (hidden) { shell.BeginAnimation(WidthProperty, null); shell.Width = w; Arrange(); } else shell.Anim(WidthProperty, w, 260); }
     }
 
     public void KeepOnTop() { if (IsVisible) Native.SetWindowPos(hwnd, (IntPtr)(-1), 0, 0, 0, 0, 0x13); }
@@ -175,6 +237,17 @@ class Island : Window
     /// <summary>Пересобрать страницу, если изменился её состав.</summary>
     public void Refresh(int n) { pages.Remove(n); if (full != null && page == n) Select(n); }
 
-    public FrameworkElement ShellForShot => root;
+    public FrameworkElement ShellForShot => root; public FrameworkElement MenuForShot { get { OpenMenu(); return (FrameworkElement)menu.Child; } } public void CloseForShot() { CloseMenu(); Pinned = true; }
+    /// <summary>Самопроверка: те же события, что приходят от настоящей мыши.</summary>
+    public async Task<string> MouseTest()
+    {
+        void Send(UIElement e, RoutedEvent ev, MouseButton b) => e.RaiseEvent(new MouseButtonEventArgs(InputManager.Current.PrimaryMouseDevice, Environment.TickCount, b) { RoutedEvent = ev });
+        void Item(int n) => Send(((StackPanel)((Border)menu.Child).Child).Children[n], MouseUpEvent, MouseButton.Left);
+        var log = "до: " + Where; Send(shell, MouseUpEvent, MouseButton.Right); log += $"\n  меню открыто {menu.IsOpen}"; Item(1); log += $", двигаем {moving}, меню закрыто {!menu.IsOpen}"; await Task.Delay(400);
+        Scr.FakeMouse = (Left + center * zoom.ScaleX, Top + 20); Send(shell, PreviewMouseDownEvent, MouseButton.Left); Scr.FakeMouse = (400, 500); Drag(); Send(shell, PreviewMouseUpEvent, MouseButton.Left); Scr.FakeMouse = null; log += $", закончено {!moving}\n  после: {Where} X={Settings.S.IslandX:0.000} Y={Settings.S.IslandY:0}";
+        Send(shell, MouseUpEvent, MouseButton.Right); Item(0); await Task.Delay(600); log += "\n  скрыт: " + Where; Send(notch, MouseUpEvent, MouseButton.Left); await Task.Delay(600); log += "\n  показан: " + Where;
+        Send(shell, MouseUpEvent, MouseButton.Right); Item(2); await Task.Delay(300); return log + "\n  вернулся: " + Where;
+    }
+    public string Where => $"окно {Left:0},{Top:0} {Width:0}x{Height:0}, остров {Canvas.GetLeft(shell):0}+{shell.ActualWidth:0}, скрыт {hidden}, чёлка {Canvas.GetLeft(notch):0}+{notch.ActualWidth:0}";
     public void ShotState(bool expand, int p) { Pinned = true; if (expand) Expand(p); else Collapse(); }
 }

@@ -106,7 +106,7 @@ static class Commands
         if (Has(f, @"что (сейчас )?играет|какая (это )?песня|що грає|ce canta|what's playing|what song")) return new(Media.Has ? $"{Media.Title} — {Media.Artist}" : L("Ничего не играет", "Нічого не грає", "Nu cântă nimic", "Nothing is playing"));
         if (Has(f, @"следующ|дальше|наступн|urmatoare|\bnext\b|\bskip\b") && !Has(f, @"^\s*(открой|найди|open|search)")) { Act(() => Media.Next()); return new(ok, Quiet: true); }
         if (Has(f, @"предыдущ|попередн|anterioar|\bprevious\b")) { Act(() => Media.Prev()); return new(ok, Quiet: true); }
-        if (Has(f, @"^\s*(пауза|поставь на паузу|постав на паузу|pauza|pause)|(останови|выключи|зупини|вимкни|opreste|stop) (музык|песн|музик|пісн|muzica|melodia|the music|music)")) { if (Media.Playing) Act(Media.Toggle); return new(ok, Quiet: true); }
+        if (Has(f, @"^\s*(пауза|поставь на паузу|постав на паузу|pauza|pause)|(останови|выключи|зупини|вимкни|opreste|stop) (музык|песн|музик|пісн|muzica|melodia|the music|music)")) { Media.Release(); if (Media.Playing) Act(Media.Toggle); return new(ok, Quiet: true); }
         if (Has(f, @"^\s*(продолжи|продовжуй|continua|play|resume)\s*$|(включи|вруби|увімкни|ввімкни|porneste|pune|play|start) (музыку|песню|музику|пісню|muzica|melodia|the music|music)\s*$")) { if (!Media.Has) return new(L("Сначала откройте плеер", "Спочатку відкрийте плеєр", "Mai întâi deschideți playerul", "Open a player first")); if (!Media.Playing) Act(Media.Toggle); return new(ok, Quiet: true); }
 
         // ---------- компьютер ----------

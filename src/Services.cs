@@ -50,7 +50,23 @@ static class Media
     static Manager mgr; static Session cur;
     static volatile bool dirty = true; static bool busy; static int sinceProps;
     static TimeSpan basePos; static DateTimeOffset baseAt; static string lastKey;
-    static DateTime seekHold;
+    static DateTime seekHold, retryAt; static int lastError;
+
+    // ---------- пауза, пока включён микрофон или говорит помощник ----------
+    static bool held, armed; static DateTime heldAt, freeAt;
+    public static void Guard(bool need)
+    {
+        var now = DateTime.Now;
+        if (need)
+        {
+            freeAt = now.AddSeconds(1.3); if (armed && Playing) { held = true; heldAt = now; Do(async s => { await s.TryPauseAsync(); }); }
+            else if (held && Playing && (now - heldAt).TotalSeconds > 2.5) held = false; // пользователь сам включил музыку обратно
+            armed = false; return;
+        }
+        if (now < freeAt) return; armed = true; if (!held) return; held = false; if (!Playing) Do(async s => { await s.TryPlayAsync(); });
+    }
+    /// <summary>Пользователь сам попросил паузу: после разговора музыку не включать.</summary>
+    public static void Release() => held = false;
 
     public static bool Has => cur != null && Title != "";
     public static string Title = "", Artist = "", Album = "", App = "";
@@ -71,8 +87,7 @@ static class Media
     {
         var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         t.Tick += async (_, _) => await Poll();
-        try { mgr = await Manager.RequestAsync(); await Poll(); t.Start(); }
-        catch (Exception e) { Program.Log("media: " + e.Message); }
+        t.Start(); await Poll();
     }
 
     static string NiceName(string id)
@@ -96,6 +111,8 @@ static class Media
         if (busy) return; busy = true;
         try
         {
+            // После подключения монитора или сна Windows перезапускает службу плееров, и старое соединение умирает. Тогда берём новое
+            if (mgr == null) { if (DateTime.Now < retryAt) return; retryAt = DateTime.Now.AddSeconds(3); mgr = await Manager.RequestAsync(); }
             var all = mgr.GetSessions().ToList();
             Players = all.Select(s => (s.SourceAppUserModelId, NiceName(s.SourceAppUserModelId))).DistinctBy(p => p.Item1).ToList();
             var pick = all.FirstOrDefault(s => s.SourceAppUserModelId == Settings.S.Player)
@@ -118,7 +135,7 @@ static class Media
             }
             if (dirty || ++sinceProps > 5) await Props();
         }
-        catch (Exception e) { Program.Log("media poll: " + e.Message); if (cur != null) Clear(); }
+        catch (Exception e) { if (e.HResult != lastError) { lastError = e.HResult; Program.Log($"media poll: {e.GetType().Name} 0x{e.HResult:X8} {e.Message}"); } mgr = null; try { if (cur != null) Clear(); } catch { cur = null; } }
         finally { busy = false; }
     }
 

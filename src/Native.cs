@@ -110,7 +110,7 @@ static unsafe class Native
         if (h == IntPtr.Zero || IsShell(h) || !GetWindowRect(h, out var r)) return false;
         GetWindowThreadProcessId(h, out var pid);
         if (pid == Environment.ProcessId) return false;
-        var b = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
+        var b = Scr.Bounds;
         return r.L <= b.Left && r.T <= b.Top && r.R >= b.Right && r.B >= b.Bottom && !(IsZoomed(h) && r.T < b.Top);
     }
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
@@ -122,6 +122,10 @@ static unsafe class Native
     }
 
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+    public static bool CursorPos(out POINT p) => GetCursorPos(out p);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
+    /// <summary>Нажата ли сейчас какая-нибудь кнопка мыши, даже в чужом окне.</summary>
+    public static bool MouseDown => ((GetAsyncKeyState(1) | GetAsyncKeyState(2)) & 0x8000) != 0;
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
@@ -154,7 +158,7 @@ static unsafe class Native
         if (h == IntPtr.Zero || pid == 0 || !GetCursorPos(out var p)) return false;
         if (pid != browserPid) { browserPid = pid; try { using var pr = System.Diagnostics.Process.GetProcessById(pid); isBrowser = browsers.Contains(pr.ProcessName); } catch { isBrowser = false; } }
         if (!isBrowser || !IsAppWindow(h) || !GetWindowRect(h, out var r)) return false;
-        double k = GetDpiForWindow(h) / 96.0; int top = Math.Max(r.T, System.Windows.Forms.Screen.PrimaryScreen.Bounds.Top);
+        double k = GetDpiForWindow(h) / 96.0; int top = Math.Max(r.T, Scr.Bounds.Top);
         return top < 110 * k && p.X >= r.L && p.X < r.R && p.Y >= top && p.Y < top + (IsZoomed(h) ? 42 : 48) * k + (was ? 12 * k : 0);
     }
 
@@ -206,6 +210,8 @@ static class Volume
         int A(IntPtr p); int B(IntPtr p); int C(out uint n); int D(float f, ref Guid g);
         int SetScalar(float f, ref Guid g); int E(out float f); int GetScalar(out float f);
     }
+    // Общий для всей программы: два класса с одним номером COM не различает
+    public static object NewEnumerator() => new Enumerator();
     static IEndpoint Get()
     {
         try

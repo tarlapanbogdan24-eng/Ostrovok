@@ -20,6 +20,7 @@ abstract unsafe class LayeredForm : F.Form
         old = Native.SelectObject(dc, dib); Px = (int*)p;
         bmp = new D.Bitmap(W, H, W * 4, D.Imaging.PixelFormat.Format32bppPArgb, p); G = D.Graphics.FromImage(bmp); G.SmoothingMode = SmoothingMode.AntiAlias;
     }
+    public D.Rectangle Place => area;
     protected override bool ShowWithoutActivation => true;
     protected override F.CreateParams CreateParams
     {
@@ -88,10 +89,11 @@ static class Fx
         Do(() =>
         {
             LineForm f = null; void Reply(int[] line) { Drawing = false; Program.Island.Dispatcher.BeginInvoke(() => done(line)); }
-            try { var s = F.Screen.PrimaryScreen; f = new LineForm(s.Bounds, Math.Min(s.Bounds.Height, s.WorkingArea.Bottom - s.Bounds.Top), Settings.S.PileLine, Reply); f.FormClosed += (_, _) => snow.BeginInvoke(f.Dispose); f.Show(); }
+            try { f = new LineForm(Scr.Bounds, Scr.Ground, Settings.S.PileLine, Reply); f.FormClosed += (_, _) => snow.BeginInvoke(f.Dispose); f.Show(); }
             catch (Exception e) { Program.Log("line: " + e); Reply(null); }
         });
-    } public static bool Sculpt => snow?.Sculpting == true;
+    }
+    public static bool Sculpt => snow?.Sculpting == true;
     public static bool FireOn => fire != null;
     public static event Action SculptChanged;
 
@@ -101,7 +103,7 @@ static class Fx
         {
             try
             {
-                snow = new SnowForm(F.Screen.PrimaryScreen.Bounds); _ = snow.Handle; snow.Show(); ready.Set();
+                snow = new SnowForm(Scr.Bounds); _ = snow.Handle; snow.Show(); ready.Set();
                 F.Application.Run();
             }
             catch (Exception e) { Program.Log("fx: " + e); ready.Set(); }
@@ -117,15 +119,17 @@ static class Fx
     public static void SetSculpt(bool on) => Do(() => { snow.SetSculpt(on); SculptChanged?.Invoke(); });
     public static void Rebuild() => Do(() =>
     {
-        // Сменилось разрешение экрана
-        var o = snow; snow = new SnowForm(F.Screen.PrimaryScreen.Bounds); snow.Show(); o.Close(); o.Dispose();
+        // Сменился экран: сугробы переезжают на новое окно
+        var o = snow; var n = new SnowForm(Scr.Bounds); n.Adopt(o); _ = n.Handle; snow = n; n.Show(); o.Close(); o.Dispose();
     });
+    /// <summary>На какой экран сейчас рассчитаны эффекты.</summary>
+    public static D.Rectangle Area => snow?.Place ?? default;
     public static void SculptTest() => Do(() => snow.SculptTest());
     public static void Fireworks(int seconds, bool restore, bool minimize = true) => Do(() =>
     {
         if (fire != null) return;
         if (minimize) Native.MinimizeAll();
-        fire = new FireForm(F.Screen.PrimaryScreen.Bounds, seconds);
+        fire = new FireForm(Scr.Bounds, seconds);
         fire.FormClosed += (_, _) => { var f = fire; fire = null; if (restore && minimize) Native.MinimizeAll(true); f.BeginInvoke(f.Dispose); };
         fire.Show();
     });
@@ -153,9 +157,16 @@ sealed unsafe partial class SnowForm : LayeredForm
         FormClosed += (_, _) => timer.Dispose();
     }
 
+    /// <summary>Забирает снег и снеговиков у окна, сделанного под прошлый экран.</summary>
+    public void Adopt(SnowForm o)
+    {
+        if (o.season < 0) return; SetSeason(o.season); FindLimit(); float k = ground / (float)Math.Max(1, o.ground);
+        for (int i = 0; i < W; i++) pile[i] = Math.Min(limit[i], o.pile[(int)((long)i * o.W / W)] * (Settings.S.PileShape >= 4 ? k : 1));
+        foreach (var m in o.men) { m.X = m.X * W / o.W; m.Falling = true; m.Y = Math.Min(m.Y, ground - 5); men.Add(m); }
+    }
     void FindGround()
     {
-        var s = F.Screen.PrimaryScreen; int g = Math.Min(H, s.WorkingArea.Bottom - s.Bounds.Top);
+        int g = Math.Min(H, Scr.Ground);
         if (g != ground) { ground = g; garKey = -1; dirty = true; foreach (var m in men) m.Falling = true; }
         groundAt = clock.Elapsed.TotalSeconds;
     }
@@ -348,8 +359,10 @@ sealed unsafe partial class SnowForm : LayeredForm
 
     void Physics(float dt, double now)
     {
-        var s = Settings.S; float wind = (float)(Math.Sin(now * .13) * 16 + Math.Sin(now * .05) * 12), rate = new[] { .5f, 1.6f, 6f }[Math.Clamp(s.SnowRate, 0, 2)] * (150f / Math.Max(60, flakes.Length));
+        var s = Settings.S; float wind = (float)(Math.Sin(now * .13) * 16 + Math.Sin(now * .05) * 12), avg = 0; for (int i = 0; i < W; i += 8) avg += pile[i]; avg /= (W + 7) / 8;
         float speed = (float)Math.Clamp(s.FallSpeed, .2, 4), g = Gust(), push = MathF.Sqrt(g) * 420 * gustDir, sway = Leafy ? 34 : 13; if (g > 0) BlowPile(g, dt);
+        // Скорость роста задана временем: от пустого экрана до предела 12, 5 или 1,5 минуты. Число и скорость снежинок на неё не влияют
+        float grow = limit.Max() / new[] { 720f, 300f, 90f }[Math.Clamp(s.SnowRate, 0, 2)], lands = Math.Max(1, flakes.Length * (Leafy ? 51 : 63) * speed / Math.Max(120, ground - avg)), volume = grow * W / lands;
         for (int i = 0; i < flakes.Length; i++)
         {
             ref var f = ref flakes[i]; f.Y += f.V * speed * dt; f.X += (push + wind * (f.R * .3f + .4f) + MathF.Sin((float)now * 1.4f + f.Ph) * sway) * dt;
@@ -357,14 +370,16 @@ sealed unsafe partial class SnowForm : LayeredForm
             int x = Math.Clamp((int)f.X, 0, W - 1); if (f.Y < ground - pile[x]) continue;
             if (s.Pile)
             {
-                int r = (int)(f.R * 4 * tall); float amt = f.R * rate * .55f * (.15f + 1.1f * shape[x]);
-                for (int k = -r; k <= r; k++) { int c = x + k; if ((uint)c < (uint)W && pile[c] < limit[c]) pile[c] += amt * (1 - Math.Abs(k) / (float)(r + 1)); }
+                // Каждая снежинка ложится широким пологим слоем, поэтому пики не растут
+                float vol = volume * f.R / (Leafy ? 2.5f : 2f) * (.15f + 1.1f * shape[x]); int r = (int)Math.Clamp(MathF.Sqrt(vol) * 9, Leafy ? 26 : 60, 220); float amt = vol / r;
+                for (int k = -r; k <= r; k++) { int c = x + k; if ((uint)c < (uint)W && pile[c] < limit[c]) pile[c] = Math.Min(limit[c], pile[c] + amt * (.5f + .5f * MathF.Cos(MathF.PI * k / r))); }
             }
             f = NewFlake(-8);
         }
         // Осыпание: слишком крутые склоны сглаживаются
         for (int pass = 0; pass < 2 + (int)tall * 2; pass++) { relaxDir = !relaxDir;
-        for (int n = 0; n < W - 1; n++) { int i = relaxDir ? n : W - 2 - n; float d = pile[i] - pile[i + 1], steep = .9f + Math.Abs(limit[i] - limit[i + 1]); if (Math.Abs(d) > steep) { d = (d - Math.Sign(d) * steep) * .3f; pile[i] -= d; pile[i + 1] += d; } } }
+        for (int n = 0; n < W - 1; n++) { int i = relaxDir ? n : W - 2 - n; float d = pile[i] - pile[i + 1], steep = (Leafy ? .7f : .3f) + Math.Abs(limit[i] - limit[i + 1]); if (Math.Abs(d) > steep) { d = (d - Math.Sign(d) * steep) * .3f; pile[i] -= d; pile[i + 1] += d; } } }
+        Smooth(Leafy ? 1 : 3);
         for (int i = 0; i < W; i++) if (pile[i] > limit[i] + 2) pile[i] -= Math.Min(pile[i] - limit[i] - 2, Math.Max(30, pile[i] - limit[i]) * dt); // предел уменьшили — куча плавно оседает
 
         foreach (var m in men)
