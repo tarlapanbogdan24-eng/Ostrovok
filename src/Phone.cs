@@ -39,20 +39,34 @@ static class Qr
         int best = 0, low = int.MaxValue; for (int k = 0; k < 8; k++) { Flip(k); Format(k); int s = Bad(); if (s < low) { low = s; best = k; } Flip(k); } Flip(best); Format(best); return m;
     }
 }
+/// <summary>Рисует код готовой картинкой: каждый квадратик ровно 12 точек, поэтому между ними нет щелей и камера читает его сразу.</summary>
 class QrView : FrameworkElement
 {
-    bool[,] m; string text; public QrView(double size) { Width = Height = size; SnapsToDevicePixels = true; RenderOptions.SetEdgeMode(this, EdgeMode.Aliased); }
-    public void Set(string s) { if (s == text) return; text = s; try { m = s == null ? null : Qr.Make(s); } catch (Exception e) { Program.Log("qr: " + e.Message); m = null; } InvalidateVisual(); }
-    protected override void OnRender(DrawingContext dc) { dc.DrawRoundedRectangle(Brushes.White, null, new(0, 0, Width, Height), 14, 14); if (m == null) return; int n = m.GetLength(0); double q = Width / (n + 8); var g = new StreamGeometry(); using (var c = g.Open()) for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) if (m[x, y]) { double l = (x + 4) * q, t = (y + 4) * q; c.BeginFigure(new(l, t), true, true); c.PolyLineTo([new(l + q + .3, t), new(l + q + .3, t + q + .3), new(l, t + q + .3)], false, false); } dc.DrawGeometry(Brushes.Black, null, g); }
+    BitmapSource pic; string text; public QrView(double size) { Width = Height = size; RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality); }
+    public string Text => text;
+    public void Set(string s)
+    {
+        if (s == text) return; text = s; pic = null; try { if (s != null) pic = Draw(Qr.Make(s)); } catch (Exception e) { Program.Log("qr: " + e.Message); } InvalidateVisual();
+    }
+    static BitmapSource Draw(bool[,] m)
+    {
+        const int k = 12; int n = m.GetLength(0), w = n * k; var px = new byte[w * w]; for (int y = 0; y < w; y++) for (int x = 0; x < w; x++) px[y * w + x] = (byte)(m[x / k, y / k] ? 0 : 255); var b = BitmapSource.Create(w, w, 96, 96, PixelFormats.Gray8, null, px, w); b.Freeze(); return b;
+    }
+    protected override void OnRender(DrawingContext dc) { dc.DrawRoundedRectangle(Brushes.White, null, new(0, 0, Width, Height), 14, 14); if (pic == null) return; double q = Width / (pic.PixelWidth / 12 + 8) * 4; dc.DrawImage(pic, new(q, q, Width - q * 2, Height - q * 2)); }
+    /// <summary>Код во весь экран: старым камерам так проще. Любой щелчок закрывает.</summary>
+    public static void Big(string url)
+    {
+        if (url == null) return; double s = Math.Min(Scr.W, Scr.H) * .72; var v = new QrView(s); v.Set(url); var w = new Window { Title = "Код для телефона", WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Topmost = true, AllowsTransparency = true, Background = Ui.B("#D8000000"), Left = 0, Top = 0, Width = Scr.W, Height = Scr.H, Content = Ui.V(v, Ui.Text("Наведите камеру телефона. Щелчок закроет", 17).At(0, 18)) };
+        ((StackPanel)w.Content).VerticalAlignment = VerticalAlignment.Center; ((StackPanel)w.Content).HorizontalAlignment = HorizontalAlignment.Center; ((FrameworkElement)((StackPanel)w.Content).Children[1]).HorizontalAlignment = HorizontalAlignment.Center; w.MouseLeftButtonUp += (_, _) => w.Close(); w.KeyDown += (_, _) => w.Close(); w.Show(); w.Activate();
+    }
 }
-
 /// <summary>Пульт для телефона: маленький сайт внутри домашней сети. Открыть его можно только по ссылке из QR-кода.</summary>
 static class Phone
 {
     static TcpListener server; static int port; public static DateTime Seen; static readonly Lazy<byte[]> page = new(() => { using var s = typeof(Phone).Assembly.GetManifestResourceStream("phone.html"); var m = new MemoryStream(); s.CopyTo(m); return m.ToArray(); });
     public static string Error; public static bool On => server != null;
     [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, int d, IntPtr e); [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
-    public static void NewToken() { Settings.S.PhoneToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant(); Settings.Save(); Seen = default; }
+    public static void NewToken() { Settings.S.PhoneToken = RandomNumberGenerator.GetString("abcdefghjkmnpqrstuvwxyz23456789", 11); Settings.Save(); Seen = default; }
     /// <summary>Адрес компьютера в домашней сети.</summary>
     public static string Address()
     {
@@ -62,7 +76,7 @@ static class Phone
     public static string Url(string ip = null) => server == null || (ip ??= Address()) == null ? null : $"http://{ip}:{port}/{Settings.S.PhoneToken}/";
     public static void Start()
     {
-        if (server != null || !Settings.S.PhoneOn) return; if (string.IsNullOrEmpty(Settings.S.PhoneToken)) NewToken(); Error = null;
+        if (server != null || !Settings.S.PhoneOn) return; if (Settings.S.PhoneToken is not { Length: 11 }) NewToken(); /* короткая ссылка — крупнее квадратики */ Check(); Error = null;
         for (port = Program.Testing ? 47640 : 47620; port < 47660; port++) try { var l = new TcpListener(IPAddress.Any, port); l.Start(); server = l; _ = Accept(l); return; } catch (SocketException) { } Error = "Не получилось открыть порт";
     }
     public static void Stop() { var l = server; server = null; try { l?.Stop(); } catch { } }
@@ -79,7 +93,7 @@ static class Phone
                 {
                     using var wait = new CancellationTokenSource(60000); using var reg = wait.Token.Register(c.Dispose); var head = new List<byte>(); while (true) { int b = s.ReadByte(); if (b < 0) return; head.Add((byte)b); int n = head.Count; if (n > 16000) return; if (n >= 4 && head[n - 1] == 10 && head[n - 2] == 13 && head[n - 3] == 10) break; }
                     var lines = Encoding.UTF8.GetString(head.ToArray()).Split("\r\n"); var first = lines[0].Split(' '); if (first.Length < 2) return; long len = 0; bool json = false; foreach (var h in lines.Skip(1)) { if (h.StartsWith("content-length:", StringComparison.OrdinalIgnoreCase)) long.TryParse(h[15..].Trim(), out len); if (h.StartsWith("content-type:", StringComparison.OrdinalIgnoreCase)) json = h.Contains("application/json", StringComparison.OrdinalIgnoreCase); }
-                    var url = first[1].Split('?', 2); var p = url[0].Split('/'); var want = Encoding.ASCII.GetBytes(Settings.S.PhoneToken ?? ""); if (p.Length < 3 || want.Length == 0 || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(p[1]), want)) { await Reply(s, "404 Not Found", "text/plain", "нет"u8.ToArray()); return; } Seen = DateTime.Now;
+                    var url = first[1].Split('?', 2); var p = url[0].Split('/'); var want = Encoding.ASCII.GetBytes(Settings.S.PhoneToken ?? ""); if (p.Length < 3 || want.Length == 0 || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(p[1]), want)) { await Task.Delay(800); await Reply(s, "404 Not Found", "text/plain", "нет"u8.ToArray()); return; } Seen = DateTime.Now;
                     if (first[0] == "GET") { if (p[2] == "") await Reply(s, "200 OK", "text/html; charset=utf-8", page.Value); else if (p[2] == "state") await Reply(s, "200 OK", "application/json", await State()); else if (p[2] == "cover") await Reply(s, "200 OK", "image/jpeg", Cover()); else await Reply(s, "404 Not Found", "text/plain", []); continue; }
                     if (first[0] != "POST") return; if (p[2] == "file") { wait.CancelAfter(TimeSpan.FromMinutes(20)); var name = await Take(s, url.Length > 1 ? Uri.UnescapeDataString(url[1]) : "файл", len); await Reply(s, "200 OK", "application/json", JsonSerializer.SerializeToUtf8Bytes(new { ok = name != null, name })); if (name == null) return; continue; }
                     if (p[2] != "do" || !json || len is <= 0 or > 20000) return; var body = new byte[len]; await s.ReadExactlyAsync(body); using var d = JsonDocument.Parse(body); await Program.Island.Dispatcher.InvokeAsync(() => Do(d.RootElement)); await Reply(s, "200 OK", "application/json", "{}"u8.ToArray());
@@ -115,11 +129,25 @@ static class Phone
                 if (a == "lock") Native.LockWorkStation(); else if (a == "sleep") System.Windows.Forms.Application.SetSuspendState(System.Windows.Forms.PowerState.Suspend, false, false); else if (a == "cancel") { Commands.Shell("shutdown.exe", "/a"); Program.Island.Flash("Выключение отменено", null, 4); } else { Commands.Shell("shutdown.exe", (a == "off" ? "/s" : "/r") + " /t 20"); Program.Island.Flash(a == "off" ? "Выключаюсь через 20 секунд: команда с телефона" : "Перезагружаюсь через 20 секунд: команда с телефона", null, 20); } break;
         }
     }
+    /// <summary>Пропустит ли Windows телефон: null — ещё не знаем.</summary>
+    public static bool? Allowed; static bool checking;
+    public static void Check()
+    {
+        if (checking) return; checking = true; var t = new Thread(() =>
+        {
+            try
+            {
+                dynamic fw = Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FwPolicy2")); int prof = fw.CurrentProfileTypes; bool on = false, ok = false, no = false; foreach (int p in new[] { 1, 2, 4 }) if ((prof & p) != 0) on |= (bool)fw.FirewallEnabled[p];
+                foreach (dynamic x in fw.Rules) { string app = x.ApplicationName; if (app == null || !string.Equals(Environment.ExpandEnvironmentVariables(app), Environment.ProcessPath, StringComparison.OrdinalIgnoreCase) || !(bool)x.Enabled || (int)x.Direction != 1 || ((int)x.Profiles & prof) == 0) continue; if ((int)x.Action == 1) ok = true; else no = true; } Allowed = !on || (ok && !no); if (Program.Testing) Program.Log($"брандмауэр: включён {on}, разрешение {ok}, запрет {no}");
+            }
+            catch (Exception e) { Program.Log("firewall check: " + e.Message); Allowed = null; } finally { checking = false; }
+        }) { IsBackground = true }; t.SetApartmentState(ApartmentState.STA); t.Start();
+    }
     /// <summary>Просит Windows пропускать телефон из этой же сети. Windows сама спросит разрешения администратора.</summary>
     public static void Firewall()
     {
         var exe = Environment.ProcessPath; var cmd = $"/c netsh advfirewall firewall delete rule name=all dir=in program=\"{exe}\" & netsh advfirewall firewall add rule name=\"Ostrovok phone\" dir=in action=allow protocol=TCP localport={port} remoteip=localsubnet profile=any program=\"{exe}\"";
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", cmd) { UseShellExecute = true, Verb = "runas", WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden }); } catch (Exception e) { Program.Log("firewall: " + e.Message); }
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", cmd) { UseShellExecute = true, Verb = "runas", WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden }); } catch (Exception e) { Program.Log("firewall: " + e.Message); } _ = Task.Delay(5000).ContinueWith(_ => Check());
     }
 }
 
@@ -128,10 +156,10 @@ static partial class Pages
     public const int Remote = 15;
     static (FrameworkElement, Action) PhonePage()
     {
-        var qr = new QrView(216) { Visibility = Visibility.Hidden }; var stat = Ui.Text("", 13, Ui.Accent, true, true); var link = Ui.Text("", 11.5, Ui.Dim, false, true); int t = 0; var off = Ui.Text("Включите пульт справа, и здесь появится код", 13, Ui.Dim, false, true); off.TextAlignment = TextAlignment.Center; off.Width = 180; var spot = new Grid { Width = 216, Height = 216 }; spot.Children.Add(new Border { Background = Ui.Card, CornerRadius = new(14), Child = off }); spot.Children.Add(qr);
-        var left = Ui.V(spot, stat.At(0, 12), link.At(0, 4)); left.Width = 216; var sw = Ui.Switch("Пульт включён", "Телефон должен быть в той же сети Wi-Fi", () => S.PhoneOn, v => { S.PhoneOn = v; if (v) Phone.Start(); else Phone.Stop(); t = 0; });
+        var qr = new QrView(216) { Visibility = Visibility.Hidden }; var stat = Ui.Text("", 13, Ui.Accent, true, true); var link = Ui.Text("", 11.5, Ui.Dim, false, true); int t = 0; qr.Cursor = System.Windows.Input.Cursors.Hand; qr.ToolTip = "Нажмите, чтобы показать крупно"; qr.MouseLeftButtonUp += (_, _) => QrView.Big(qr.Text); var open = Ui.TextBtn("Открыть доступ телефону", Phone.Firewall, true, "\uE83D"); open.Visibility = Visibility.Collapsed; var off = Ui.Text("Включите пульт справа, и здесь появится код", 13, Ui.Dim, false, true); off.TextAlignment = TextAlignment.Center; off.Width = 180; var spot = new Grid { Width = 216, Height = 216 }; spot.Children.Add(new Border { Background = Ui.Card, CornerRadius = new(14), Child = off }); spot.Children.Add(qr);
+        var left = Ui.V(spot, stat.At(0, 12, 0, 6), open, link.At(0, 4)); left.Width = 216; var sw = Ui.Switch("Пульт включён", "Телефон должен быть в той же сети Wi-Fi", () => S.PhoneOn, v => { S.PhoneOn = v; if (v) Phone.Start(); else Phone.Stop(); t = 0; });
         var how = Ui.Box(Ui.V(Head("Пульт с телефона"), sw, Ui.Switch("Разрешить выключать ПК", "Выключение, перезагрузка, сон и блокировка", () => S.PhonePower, v => S.PhonePower = v), Ui.Text("Наведите камеру телефона на код и откройте ссылку. Можно переключать песни, менять громкость, водить мышкой, печатать, отправлять файлы и выключать компьютер. Приложение на телефон не нужно.", 12.5, Ui.Dim, false, true).At(0, 8)));
         var help = Ui.Box(Ui.V(Head("Если страница не открывается"), Ui.Text("При первом включении Windows может спросить про доступ к сети: нажмите «Разрешить». Если не спросила или вы отказались, нажмите кнопку ниже: телефонам из вашей сети откроется доступ только к этому пульту.", 12, Ui.Dim, false, true).At(0, 0, 0, 10), Ui.Wrap(Ui.TextBtn("Разрешить в брандмауэре", Phone.Firewall, false, "\uE83D"), Ui.TextBtn("Новый код", () => { Phone.NewToken(); t = 0; }).Tip("Старые телефоны потеряют доступ"))));
-        return (Ui.Cols("auto *", left, Scroll(Ui.V(how, help)).At(18)), () => { if (t++ % 10 == 0) { var u = Phone.Url(); qr.Set(u); qr.Visibility = u == null ? Visibility.Hidden : Visibility.Visible; link.Text = u == null ? "" : "Не показывайте код чужим: по нему можно управлять этим ПК"; off.Text = Phone.Error ?? (Phone.On && u == null ? "Компьютер не подключён к домашней сети" : "Включите пульт справа, и здесь появится код"); } stat.Text = !Phone.On ? "" : (DateTime.Now - Phone.Seen).TotalSeconds < 6 ? "Телефон подключён" : "Жду телефон"; });
+        return (Ui.Cols("auto *", left, Scroll(Ui.V(how, help)).At(18)), () => { if (t % 50 == 0 && Phone.On) Phone.Check(); if (t++ % 10 == 0) { var u = Phone.Url(); qr.Set(u); qr.Visibility = u == null ? Visibility.Hidden : Visibility.Visible; link.Text = u == null ? "" : "Нажмите на код, чтобы показать его крупно. Или наберите в телефоне:\n" + u.Replace("http://", "") + "\n\nНе показывайте код чужим: по нему можно управлять этим ПК"; off.Text = Phone.Error ?? (Phone.On && u == null ? "Компьютер не подключён к домашней сети" : "Включите пульт справа, и здесь появится код"); } stat.Text = !Phone.On ? "" : (DateTime.Now - Phone.Seen).TotalSeconds < 6 ? "Телефон подключён" : Phone.Allowed == false ? "Windows не пускает телефон к этому ПК" : "Жду телефон"; open.Visibility = Phone.On && Phone.Allowed == false && (DateTime.Now - Phone.Seen).TotalSeconds > 6 ? Visibility.Visible : Visibility.Collapsed; });
     }
 }
