@@ -202,7 +202,7 @@ static partial class Pages
             Ui.Box(Ui.V(Head("Остров"), Ui.Switch("Открывать при наведении", "Если выключить, остров откроется по щелчку", () => S.OpenOnHover, v => S.OpenOnHover = v), Slide("Размер острова", null, .7, 1.3, () => S.IslandScale, v => { S.IslandScale = Math.Round(v * 20) / 20; Program.Island.ApplyLook(); }, v => $"{Math.Round(v * 20) * 5:0}%", false), Ui.Switch("Прятаться у вкладок браузера", "Наведите мышь на вкладки, и остров их освободит", () => S.HideAtTabs, v => S.HideAtTabs = v), Ui.Row("Цвет", null, colors), Ui.Switch("Запускать вместе с Windows", null, () => Settings.AutoStart, v => Settings.AutoStart = v))),
             Ui.Box(Ui.V(Head("Слова песен"), Ui.Switch("Показывать слова", "Название песни и исполнитель отправляются на сайт lrclib.net, чтобы найти текст", () => S.LyricsOn, v => { S.LyricsOn = v; Lyrics.Load(); }),
                 Ui.Row("Сдвиг слов", "Плюс, если слова опаздывают, минус, если спешат", Ui.H(Ui.IconBtn("\uE738", 11, () => Sh(-.2)), shift, Ui.IconBtn("\uE710", 11, () => Sh(.2)))))),
-            Ui.Wrap(Ui.TextBtn("Закрыть Островок", Program.Exit, false, "\uE7E8")), Ui.Text("Островок 2.1. Бесплатно, без подписки. Погода: Open-Meteo. Слова: LRCLIB.", 11.5, Ui.Dim))), null);
+            Ui.Wrap(Ui.TextBtn("Закрыть Островок", Program.Exit, false, "\uE7E8")), Ui.Text("Островок 2.2. Бесплатно, без подписки. Погода: Open-Meteo. Слова: LRCLIB.", 11.5, Ui.Dim))), null);
     }
 }
 
