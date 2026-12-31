@@ -22,7 +22,14 @@ class WidgetWindow : Window
         };
         MouseLeftButtonDown += (_, e) => { if (St.Locked || e.ButtonState != MouseButtonState.Pressed) return; try { DragMove(); } catch { } St.X = Left; St.Y = Top; KeepVisible(); St.X = Left; St.Y = Top; Settings.Save(); };
         PreviewMouseWheel += (_, e) => { if (Keyboard.Modifiers == ModifierKeys.Control) { Resize(e.Delta > 0 ? 1.08 : 1 / 1.08); e.Handled = true; } };
-        ContextMenu = new ContextMenu(); ContextMenuOpening += (_, _) => FillMenu(); FillMenu(); Loaded += (_, _) => KeepVisible();
+        ContextMenu = new ContextMenu(); ContextMenuOpening += (_, _) => FillMenu(); FillMenu(); Loaded += (_, _) => { KeepVisible(); Dress(); }; this.bare = bare; Glass.Changed += Dress; Closed += (_, _) => Glass.Changed -= Dress; SizeChanged += (_, _) => Dress(); LocationChanged += (_, _) => { if (Settings.S.GlassWidgets && (DateTime.Now - dressed).TotalMilliseconds > 35) Dress(); };
+    }
+    bool bare; DateTime dressed;
+    /// <summary>Стекло: под виджетом рисуется размытый кусок обоев.</summary>
+    void Dress()
+    {
+        if (bare || !IsLoaded) return; dressed = DateTime.Now; if (!Settings.S.GlassWidgets) { Box.Background = Ui.WidgetBg; Box.BorderThickness = new(0); return; }
+        double k = Scr.Scale, sc = St.Scale; var tint = Glass.Tint(Settings.S.WidgetColor); var img = Glass.Render(Left * k - Scr.Bounds.X, Top * k - Scr.Bounds.Y, (int)(ActualWidth * k), (int)(ActualHeight * k), 20 * sc * k, tint); Box.Background = img != null ? new ImageBrush(img) { Stretch = Stretch.Fill } : Glass.Plain(tint, .72); Box.BorderBrush = Glass.Rim; Box.BorderThickness = new(img != null ? 0 : 1);
     }
     IntPtr hwnd, desk;
     /// <summary>Держит виджет сразу над рабочим столом: выше значков, ниже всех окон.</summary>

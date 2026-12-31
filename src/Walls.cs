@@ -55,6 +55,11 @@ static class Walls
         }
         catch (Exception e) { Program.Log("wall: " + e); Error = "Не получилось показать эти обои"; CloseLive(); }
     }
+    /// <summary>Уменьшенный кадр живых обоев для стекла.</summary>
+    public static System.Windows.Media.Imaging.BitmapSource Snapshot(int w, int h)
+    {
+        if (win?.Content is not FrameworkElement { ActualWidth: > 10 } v) return null; var d = new DrawingVisual(); using (var dc = d.RenderOpen()) dc.DrawRectangle(new VisualBrush(v), null, new(0, 0, w, h)); var t = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32); t.Render(d); return t;
+    }
     public static void CloseLive()
     {
         var w = win; win = null; video?.Close(); video = null; gif = null; scene = null; if (w == null) return; try { w.Close(); } catch { }

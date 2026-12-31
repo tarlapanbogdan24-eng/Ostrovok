@@ -76,6 +76,9 @@ static class Commands
         if (M(f, @"^\s*(?:напечатай|напиши|введи|надрукуй|scrie|tasteaza|type|write)\s+(.+)$", out m)) { var t = raw[m.Groups[1].Index..].Trim(); return Native.TypeText(t) ? new(t, null, null, true) : new(L("Сначала поставьте курсор туда, где печатать", "Спочатку поставте курсор туди, де друкувати", "Mai întâi puneți cursorul acolo unde să scriu", "First click where I should type")); }
         if (M(f, @"^\s*(?:запиши|заметка|(?:создай|сделай|добавь) заметку|запомни|запиши в заметки|занотуй|нотатка|запам'ятай|noteaza|(?:take a |make a )?note|remember)\s+(.+)$", out m)) { S.Notes = (S.Notes.TrimEnd() + "\n" + raw[m.Groups[1].Index..].Trim()).TrimStart('\n'); Settings.Save(); if (Widgets.IsOpen("notes")) Widgets.Reopen(); return new(L("Записал в заметки", "Записав у нотатки", "Am notat", "Noted")); }
 
+        if (Has(f, @"^\s*(?:(?:открой|покажи|відкрий|deschide|open|show)\s+)?(?:буфер(?: обмена| обміну)?|clipboard)\s*$")) { Act(() => Program.Island.Expand(Pages.Clip)); return Silent; }
+        if (Has(f, @"^\s*(?:(?:открой|включи|запусти|давай|хочу|сыграем|поиграем|играть|сыграть|поиграть|open|play)\s+)*(?:в\s+)?(?:мини\s*)?(игры|игру|шахматы|шашки|2048|сап[её]р[а]?|змейк[уа]|chess|games)\s*$")) { int g = f.Contains("шахм") || f.Contains("chess") ? 0 : f.Contains("шашк") ? 1 : f.Contains("2048") ? 2 : f.Contains("сап") ? 3 : f.Contains("змей") ? 4 : -1; Act(() => Pages.OpenGame(g)); return Silent; }
+        if (Has(f, @"^\s*(?:(?:открой|покажи|open|show)\s+)?(?:меню\s+)?(?:пуск|все (?:приложения|программы)|start menu)\s*$")) { Act(Launch.Toggle); return Silent; }
         // ---------- вопросы ----------
         if (Has(f, @"что ты умеешь|что умеешь|що ти вмієш|ce stii sa faci|ce poti face|what can you do|^\s*(помощь|help|ajutor)\s*$")) return new(L("Открываю программы, папки и сайты, ищу, перевожу, включаю музыку, меняю громкость, ставлю таймер, пишу заметки и текст, говорю погоду и время. А на любой вопрос открою ответ в Google", "Відкриваю програми, папки й сайти, шукаю, перекладаю, вмикаю музику, змінюю гучність, ставлю таймер, пишу нотатки й текст, кажу погоду та час", "Deschid programe, dosare și site-uri, caut, traduc, pornesc muzica, schimb volumul, pun cronometrul, scriu note și text, spun vremea și ora", "I open apps, folders and sites, search, translate, control music and volume, set timers, take notes, type text, and tell the time and weather"));
         if (Has(f, @"котор(ый|ого) час|сколько (сейчас )?времени|котра година|cat e (ceasul|ora)|ce ora|what time|what's the time")) { var n = DateTime.Now; return new(n.ToString("H:mm")); }
@@ -260,6 +263,7 @@ static class Apps
         ("настройки|параметры|налаштування|settings|setari|настройки windows", "ms-settings:"), ("панель управления|control panel|панель керування|panou de control", "control.exe"), ("камера|camera", "microsoft.windows.camera:"), ("магазин|microsoft store|store|майкрософт стор", "ms-windows-store:"), ("командная строка|cmd|command prompt", "cmd.exe")
     ];
 
+    public static IReadOnlyList<App> List => list; public static string NameOf(string id) => list.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase))?.Name;
     public static Task Load()
     {
         if (loading is { IsCompleted: false }) return loading; if ((DateTime.Now - loaded).TotalMinutes < 10 && list.Count > 0) return Task.CompletedTask; var done = new TaskCompletionSource(); loading = done.Task;

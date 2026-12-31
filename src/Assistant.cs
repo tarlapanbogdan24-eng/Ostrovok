@@ -113,7 +113,12 @@ static class Hotkeys
     public static void Fire(int id)
     {
         int i = id - 100; if (i < 0 || i >= Settings.S.Hotkeys.Count) return; var d = Settings.S.Hotkeys[i].Do.Trim();
-        if (d == "listen") Assistant.Toggle(); else if (d != "") _ = Assistant.Run(d);
+        if (d == "listen") Assistant.Toggle(); else if (d == "буфер") Program.Island.Expand(Pages.Clip); else if (d == "исправь") Repair(); else if (d != "") _ = Assistant.Run(d);
+    }
+    static async void Repair()
+    {
+        Program.Island.Flash("Проверяю текст…", null, 15); string r; try { r = await Typist.FixSelection(); } catch (Exception e) { Program.Log("fix: " + e.Message); r = ""; }
+        Program.Island.Flash(r == null ? "Сначала выделите текст" : r == "" ? "Нет связи с проверкой" : r, null, 4);
     }
     public static string Name(HotkeyInfo h)
     {

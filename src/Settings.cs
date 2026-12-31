@@ -86,6 +86,40 @@ class Settings
     public bool LocalVoice { get; set; }
     public double VoiceRate { get; set; } = 1;
     public int Ear { get; set; }
+    public bool FixLayout { get; set; }
+    public bool FixSpelling { get; set; }
+    public bool FixCommas { get; set; } = true;
+    public List<string> TypeKeep { get; set; } = new();
+    public List<string> TypeSkip { get; set; } = new();
+    public string TypeLast { get; set; }
+    public bool ClipsOn { get; set; } = true;
+    public bool GlassIsland { get; set; }
+    public bool GlassWidgets { get; set; }
+    public string IslandColor { get; set; }
+    public string WidgetColor { get; set; }
+    /// <summary>Какая версия последней дополняла настройки.</summary>
+    public int Rev { get; set; }
+    public bool StartWin { get; set; }
+    public bool StartLeft { get; set; }
+    public bool StartRecent { get; set; } = true;
+    public List<string> StartPins { get; set; }
+    public Dictionary<string, int> StartUse { get; set; } = new();
+    public bool PhoneOn { get; set; }
+    public string PhoneToken { get; set; }
+    public bool PhonePower { get; set; } = true;
+    public bool ChatFlash { get; set; } = true;
+    // Своя панель. DockOld — как стояла панель Windows до нас, чтобы вернуть; -1 — мы её не трогали
+    public bool DockOn { get; set; }
+    public bool DockHide { get; set; } = true;
+    public int DockMode { get; set; }
+    public double DockSize { get; set; } = 48;
+    public bool DockZoom { get; set; } = true;
+    public bool DockGlass { get; set; } = true;
+    public string DockColor { get; set; }
+    public List<string> DockPins { get; set; }
+    public int DockOld { get; set; } = -1;
+    public Dictionary<string, int> GameBest { get; set; } = new();
+    public int GameLevel { get; set; } = 1;
     public bool AskGoogle { get; set; } = true;
     public bool? EarReady { get; set; }
     public List<HotkeyInfo> Hotkeys { get; set; }
@@ -122,7 +156,7 @@ class Settings
     {
         try { if (File.Exists(FilePath)) S = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new(); }
         catch { try { File.Copy(FilePath, FilePath + ".bad", true); } catch { } S = new(); }
-        S.Hotkeys ??= [new() { Mods = 6, Key = 0x20, Do = "listen" }]; S.VoiceRate = Math.Clamp(S.VoiceRate, .7, 1.5); S.Perf = Math.Clamp(S.Perf, 0, 3); S.IslandScale = Math.Clamp(S.IslandScale, .7, 1.3); S.PileMax = Math.Clamp(S.PileMax, 10, 260);
+        S.Hotkeys ??= [new() { Mods = 6, Key = 0x20, Do = "listen" }]; if (S.Rev < 16) { S.Rev = 16; void Key(int k, string d) { if (!S.Hotkeys.Any(h => h.Do == d)) S.Hotkeys.Add(new() { Mods = 6, Key = k, Do = d }); } Key(0x77, "исправь"); Key(0x78, "буфер"); } S.VoiceRate = Math.Clamp(S.VoiceRate, .7, 1.5); S.Perf = Math.Clamp(S.Perf, 0, 3); S.GameBest ??= new(); S.StartUse ??= new(); S.DockSize = Math.Clamp(S.DockSize, 32, 72); S.GameLevel = Math.Clamp(S.GameLevel, 0, 3); S.IslandScale = Math.Clamp(S.IslandScale, .7, 1.3); S.PileMax = Math.Clamp(S.PileMax, 10, 260);
     }
 
     /// <summary>Сохраняет с задержкой, чтобы не писать на диск при каждом движении.</summary>

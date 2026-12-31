@@ -74,6 +74,7 @@ static class Voice
         }
         Program.Log("voice: нет свободного порта"); return false;
     }
+    public static string Browser => chrome.Value ?? edge.Value;
     static async Task Accept()
     {
         while (http is { IsListening: true })
@@ -252,6 +253,8 @@ static class Voice
         }
         catch (Exception e) { Program.Log("voice local: " + e.Message); }
     }
+    /// <summary>Самопроверка без звука: голос Windows и проигрыватель.</summary>
+    public static async Task<string> TestLocal() { player ??= new(); player.Volume = 0; bool on = false; var sw = System.Diagnostics.Stopwatch.StartNew(); await SpeakLocal("Проверка голоса", "ru", job, () => on = true); player.Volume = 1; return $"голос Windows: начал {on}, закончил за {sw.ElapsedMilliseconds} мс"; }
     public static void Hush() { job++; try { player?.Pause(); } catch { } _ = Edge.Send(new { cmd = "hush" }); }
 
     const string Page = """

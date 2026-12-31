@@ -119,7 +119,7 @@ static class Stars
         }
         return null;
     }
-    static async Task<D.Rectangle?> FindFaceAt(byte[] img)
+    public static async Task<D.Rectangle?> FindFaceAt(byte[] img)
     {
         using var ms = new MemoryStream(img); var dec = await global::Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(ms.AsRandomAccessStream()); using var sb = await dec.GetSoftwareBitmapAsync();
         using var gray = global::Windows.Graphics.Imaging.SoftwareBitmap.Convert(sb, global::Windows.Graphics.Imaging.BitmapPixelFormat.Gray8);

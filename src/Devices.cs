@@ -20,6 +20,7 @@ static class Scr
     /// <summary>Где начинается панель задач, в пикселях от верха экрана.</summary>
     public static int Ground { get { var b = Bounds; return Math.Clamp(Work.Bottom - b.Top, 100, b.Height); } }
     // То же в единицах WPF
+    public static double Scale => K;
     static double K => Math.Max(1, GetDpiForSystem() / 96.0);
     public static double W => Bounds.Width / K; public static double H => Bounds.Height / K; public static double WorkBottom => Work.Bottom / K;
     public static (double X, double Y)? FakeMouse;

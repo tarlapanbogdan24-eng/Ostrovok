@@ -13,7 +13,7 @@ static partial class Pages
     static Settings S => Settings.S;
 
     public static (FrameworkElement, Action) Build(int n) => n switch
-    { 0 => Music(), 1 => WeatherPage(), 2 => PcPage(), 3 => WidgetsPage(), 4 => SeasonPage(), 5 => WallPage(), 6 => PetPage(), Helper => AssistantPage(), _ => SettingsPage() };
+    { 0 => Music(), 1 => WeatherPage(), 2 => PcPage(), 3 => WidgetsPage(), 4 => SeasonPage(), 5 => WallPage(), 6 => PetPage(), Helper => AssistantPage(), Clip => ClipPage(), Text => TextPage(), Play => GamePage(), Home => HomePage(), People => FriendsPage(), Remote => PhonePage(), Bar_ => DockPage(), _ => SettingsPage() };
 
     static ScrollViewer Scroll(UIElement c) => new() { Content = c, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Padding = new(0, 0, 10, 0) };
     /// <summary>Ползунок с подписью текущего значения.</summary>
@@ -146,7 +146,7 @@ static partial class Pages
         var fire = Ui.Box(Ui.V(Head("Новогодний салют"), Ui.Switch("Запустить автоматически", "Все окна свернутся, начнётся салют. Компьютер должен быть включён", () => S.FireAuto, v => S.FireAuto = v),
             Ui.Row("Когда", null, Ui.Seg(["В полночь, 31 декабря → 1 января", "В полдень 31 декабря"], S.FireNoon ? 1 : 0, v => S.FireNoon = v == 1)), Ui.Switch("Звук", null, () => S.FireSound, v => S.FireSound = v),
             Ui.Wrap(Ui.TextBtn("Посмотреть салют сейчас", () => { Program.Island.Collapse(); Fx.Fireworks(25, true); }, true, "\uE768")).At(0, 8)));
-        return (Scroll(Ui.V(warn, pick, snow, apps, gar, fire)), () => { sc.Text = Fx.Sculpt ? "Закончить лепку" : "Лепить снеговика"; warn.Visibility = S.Perf == 0 ? Visibility.Visible : Visibility.Collapsed; });
+        return (Scroll(Ui.V(warn, pick, Glass.Settings_(), snow, apps, gar, fire)), () => { sc.Text = Fx.Sculpt ? "Закончить лепку" : "Лепить снеговика"; warn.Visibility = S.Perf == 0 ? Visibility.Visible : Visibility.Collapsed; });
     }
 
     // ---------- обои ----------
@@ -202,7 +202,7 @@ static partial class Pages
             Ui.Box(Ui.V(Head("Остров"), Ui.Switch("Открывать при наведении", "Если выключить, остров откроется по щелчку", () => S.OpenOnHover, v => S.OpenOnHover = v), Slide("Размер острова", null, .7, 1.3, () => S.IslandScale, v => { S.IslandScale = Math.Round(v * 20) / 20; Program.Island.ApplyLook(); }, v => $"{Math.Round(v * 20) * 5:0}%", false), Ui.Switch("Прятаться у вкладок браузера", "Наведите мышь на вкладки, и остров их освободит", () => S.HideAtTabs, v => S.HideAtTabs = v), Ui.Row("Цвет", null, colors), Ui.Switch("Запускать вместе с Windows", null, () => Settings.AutoStart, v => Settings.AutoStart = v))),
             Ui.Box(Ui.V(Head("Слова песен"), Ui.Switch("Показывать слова", "Название песни и исполнитель отправляются на сайт lrclib.net, чтобы найти текст", () => S.LyricsOn, v => { S.LyricsOn = v; Lyrics.Load(); }),
                 Ui.Row("Сдвиг слов", "Плюс, если слова опаздывают, минус, если спешат", Ui.H(Ui.IconBtn("\uE738", 11, () => Sh(-.2)), shift, Ui.IconBtn("\uE710", 11, () => Sh(.2)))))),
-            Ui.Wrap(Ui.TextBtn("Закрыть Островок", Program.Exit, false, "\uE7E8")), Ui.Text("Островок 1.5. Бесплатно, без подписки. Погода: Open-Meteo. Слова: LRCLIB.", 11.5, Ui.Dim))), null);
+            Ui.Wrap(Ui.TextBtn("Закрыть Островок", Program.Exit, false, "\uE7E8")), Ui.Text("Островок 2.1. Бесплатно, без подписки. Погода: Open-Meteo. Слова: LRCLIB.", 11.5, Ui.Dim))), null);
     }
 }
 

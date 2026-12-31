@@ -52,7 +52,7 @@ static partial class Pages
             Ui.Switch("Простой голос Windows", "Без интернета и быстрее, но звучит хуже. Есть не для всех языков", () => S.LocalVoice, v => S.LocalVoice = v)));
 
         // ---------- сочетания клавиш ----------
-        var keys = new StackPanel(); string[] ready = ["listen", "переведи на английский", "открой Chrome", "пауза", "сделай скриншот", "сверни все окна"];
+        var keys = new StackPanel(); string[] ready = ["listen", "исправь", "буфер", "переведи на английский", "открой Chrome", "пауза", "сделай скриншот", "сверни все окна"];
         for (int i = 0; i < S.Hotkeys.Count; i++)
         {
             int n = i; var h = S.Hotkeys[i]; bool ok = Hotkeys.Ok(i) || h.Key == 0; var label = Ui.Text(Hotkeys.Name(h), 12.5, ok ? Ui.Fg : Ui.Red); label.HorizontalAlignment = HorizontalAlignment.Center;
@@ -71,7 +71,7 @@ static partial class Pages
             var del = Ui.IconBtn("\uE74D", 11, () => { S.Hotkeys.RemoveAt(n); Settings.Save(); Hotkeys.Apply(); Again(); }); keys.Children.Add(Ui.Cols("auto * auto", cap, act, del).At(0, 0, 0, 6));
         }
         var add = new WrapPanel(); foreach (var r in ready.Append("")) { var cmd = r; if (r == "listen" && S.Hotkeys.Any(h => h.Do == "listen")) continue; var b = Ui.Btn(Ui.Text("+ " + (r == "listen" ? "говорить с помощником" : r == "" ? "своя команда" : r), 12), () => { S.Hotkeys.Add(new() { Do = cmd }); Settings.Save(); Hotkeys.Apply(); Again(); }, null, 10, 9); b.Margin = new(0, 0, 6, 6); add.Children.Add(b); }
-        var hot = Ui.Box(Ui.V(Head("Сочетания клавиш"), Ui.Text("Работают из любой программы. Нажмите на поле, затем нажмите клавиши. Справа впишите любую команду словами. «Переведи на английский» без текста переводит то, что вы скопировали.", 12, Ui.Dim, false, true).At(0, 0, 0, 10), keys, add.At(0, 4)));
+        var hot = Ui.Box(Ui.V(Head("Сочетания клавиш"), Ui.Text("Работают из любой программы. Нажмите на поле, затем нажмите клавиши. Справа впишите любую команду словами. «Переведи на английский» без текста переводит то, что вы скопировали, «исправь» чинит ошибки в выделенном тексте, «буфер» открывает скопированное.", 12, Ui.Dim, false, true).At(0, 0, 0, 10), keys, add.At(0, 4)));
 
         // ---------- микрофон ----------
         var ear = Ui.Box(Ui.V(Head("Микрофон"), Ui.Switch("Ставить музыку на паузу", "Пока включён микрофон или говорит помощник. Потом она продолжится", () => S.PauseForMic, v => S.PauseForMic = v), Ui.Row("Распознавание", Voice.HasChrome ? "Chrome понимает точнее" : "Для лучшего качества установите Google Chrome", Ui.Seg(["Авто", "Chrome", "Edge"], S.Ear, v => S.Ear = v)),
