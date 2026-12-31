@@ -107,6 +107,8 @@ class Settings
     public bool PhoneOn { get; set; }
     public string PhoneToken { get; set; }
     public bool PhonePower { get; set; } = true;
+    public string PhonePin { get; set; }
+    public List<PhoneKey> PhoneKeys { get; set; }
     public bool ChatFlash { get; set; } = true;
     // Своя панель. DockOld — как стояла панель Windows до нас, чтобы вернуть; -1 — мы её не трогали
     public bool DockOn { get; set; }

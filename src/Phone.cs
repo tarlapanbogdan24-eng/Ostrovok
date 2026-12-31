@@ -60,10 +60,31 @@ class QrView : FrameworkElement
         ((StackPanel)w.Content).VerticalAlignment = VerticalAlignment.Center; ((StackPanel)w.Content).HorizontalAlignment = HorizontalAlignment.Center; ((FrameworkElement)((StackPanel)w.Content).Children[1]).HorizontalAlignment = HorizontalAlignment.Center; w.MouseLeftButtonUp += (_, _) => w.Close(); w.KeyDown += (_, _) => w.Close(); w.Show(); w.Activate();
     }
 }
-/// <summary>Пульт для телефона: маленький сайт внутри домашней сети. Открыть его можно только по ссылке из QR-кода.</summary>
+/// <summary>Своя клавиша пульта. T: keys — сочетание, text — текст, site — сайт, app — программа. H — держать, пока палец на кнопке.</summary>
+class PhoneKey
+{
+    [System.Text.Json.Serialization.JsonPropertyName("n")] public string N { get; set; } = "";
+    [System.Text.Json.Serialization.JsonPropertyName("t")] public string T { get; set; } = "keys";
+    [System.Text.Json.Serialization.JsonPropertyName("v")] public string V { get; set; } = "";
+    [System.Text.Json.Serialization.JsonPropertyName("c")] public int C { get; set; }
+    [System.Text.Json.Serialization.JsonPropertyName("h")] public bool H { get; set; }
+}
+/// <summary>Пульт для телефона: маленький сайт внутри домашней сети. Войти можно по ссылке из QR-кода или по своим цифрам.</summary>
 static class Phone
 {
-    static TcpListener server; static int port; public static DateTime Seen; static readonly Lazy<byte[]> page = new(() => { using var s = typeof(Phone).Assembly.GetManifestResourceStream("phone.html"); var m = new MemoryStream(); s.CopyTo(m); return m.ToArray(); });
+    static TcpListener server; static int port; public static DateTime Seen; static byte[] File_(string name) { using var s = typeof(Phone).Assembly.GetManifestResourceStream(name); var m = new MemoryStream(); s.CopyTo(m); return m.ToArray(); }
+    /// <summary>Тот же пульт на защищённом сайте: только ему, кроме своей страницы, можно обращаться к компьютеру.</summary>
+    const string Site = "https://tarlapanbogdan24-eng.github.io";
+    const string Manifest = """{"name":"Островок: пульт","short_name":"Островок","lang":"ru","id":"./","start_url":"./","scope":"./","display":"standalone","orientation":"portrait","background_color":"#0b0d14","theme_color":"#0b0d14","icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},{"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}""";
+    // ---------- вход по цифрам ----------
+    const int Tries = 5; static int misses; static readonly object gate = new(); public static bool Closed => misses >= Tries; public static void Reopen() { lock (gate) misses = 0; }
+    static string Pin => Settings.S.PhonePin is { Length: >= 2 } p ? p : null;
+    /// <summary>Цифр мало, поэтому после пяти ошибок вход закрывается, пока его не откроют на компьютере.</summary>
+    static string Enter(string pin)
+    {
+        lock (gate) { var want = Pin; if (want == null || Closed) return null; if (CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(pin ?? ""), Encoding.UTF8.GetBytes(want))) { misses = 0; return Settings.S.PhoneToken; } misses++; return null; }
+    }
+    static void Tell(string t) => _ = Program.Island.Dispatcher.BeginInvoke(() => Program.Island.Flash(t, null, 7));
     public static string Error; public static bool On => server != null;
     [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, int d, IntPtr e); [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
     public static void NewToken() { Settings.S.PhoneToken = RandomNumberGenerator.GetString("abcdefghjkmnpqrstuvwxyz23456789", 11); Settings.Save(); Seen = default; }
@@ -74,12 +95,14 @@ static class Phone
     }
     static bool Home(IPAddress a) { if (a.IsIPv4MappedToIPv6) a = a.MapToIPv4(); if (IPAddress.IsLoopback(a)) return true; var b = a.GetAddressBytes(); return b.Length == 4 && (b[0] == 10 || (b[0] == 192 && b[1] == 168) || (b[0] == 172 && b[1] is >= 16 and < 32)); }
     public static string Url(string ip = null) => server == null || (ip ??= Address()) == null ? null : $"http://{ip}:{port}/{Settings.S.PhoneToken}/";
+    /// <summary>Короткий адрес: по нему входят цифрами.</summary>
+    public static string Home_ => server == null || Address() is not { } ip ? null : $"{ip}:{port}";
     public static void Start()
     {
         if (server != null || !Settings.S.PhoneOn) return; if (Settings.S.PhoneToken is not { Length: 11 }) NewToken(); /* короткая ссылка — крупнее квадратики */ Check(); Error = null;
         for (port = Program.Testing ? 47640 : 47620; port < 47660; port++) try { var l = new TcpListener(IPAddress.Any, port); l.Start(); server = l; _ = Accept(l); return; } catch (SocketException) { } Error = "Не получилось открыть порт";
     }
-    public static void Stop() { var l = server; server = null; try { l?.Stop(); } catch { } }
+    public static void Stop() { foreach (var k in held.Keys.ToList()) Free(k); var l = server; server = null; try { l?.Stop(); } catch { } }
     static async Task Accept(TcpListener l) { while (server == l) { try { var c = await l.AcceptTcpClientAsync().ConfigureAwait(false); _ = Task.Run(() => Talk(c)); } catch { if (server != l) return; await Task.Delay(300).ConfigureAwait(false); } } }
 
     static async Task Talk(TcpClient c)
@@ -92,17 +115,35 @@ static class Phone
                 while (server != null)
                 {
                     using var wait = new CancellationTokenSource(60000); using var reg = wait.Token.Register(c.Dispose); var head = new List<byte>(); while (true) { int b = s.ReadByte(); if (b < 0) return; head.Add((byte)b); int n = head.Count; if (n > 16000) return; if (n >= 4 && head[n - 1] == 10 && head[n - 2] == 13 && head[n - 3] == 10) break; }
-                    var lines = Encoding.UTF8.GetString(head.ToArray()).Split("\r\n"); var first = lines[0].Split(' '); if (first.Length < 2) return; long len = 0; bool json = false; foreach (var h in lines.Skip(1)) { if (h.StartsWith("content-length:", StringComparison.OrdinalIgnoreCase)) long.TryParse(h[15..].Trim(), out len); if (h.StartsWith("content-type:", StringComparison.OrdinalIgnoreCase)) json = h.Contains("application/json", StringComparison.OrdinalIgnoreCase); }
-                    var url = first[1].Split('?', 2); var p = url[0].Split('/'); var want = Encoding.ASCII.GetBytes(Settings.S.PhoneToken ?? ""); if (p.Length < 3 || want.Length == 0 || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(p[1]), want)) { await Task.Delay(800); await Reply(s, "404 Not Found", "text/plain", "нет"u8.ToArray()); return; } Seen = DateTime.Now;
-                    if (first[0] == "GET") { if (p[2] == "") await Reply(s, "200 OK", "text/html; charset=utf-8", page.Value); else if (p[2] == "state") await Reply(s, "200 OK", "application/json", await State()); else if (p[2] == "cover") await Reply(s, "200 OK", "image/jpeg", Cover()); else await Reply(s, "404 Not Found", "text/plain", []); continue; }
-                    if (first[0] != "POST") return; if (p[2] == "file") { wait.CancelAfter(TimeSpan.FromMinutes(20)); var name = await Take(s, url.Length > 1 ? Uri.UnescapeDataString(url[1]) : "файл", len); await Reply(s, "200 OK", "application/json", JsonSerializer.SerializeToUtf8Bytes(new { ok = name != null, name })); if (name == null) return; continue; }
-                    if (p[2] != "do" || !json || len is <= 0 or > 20000) return; var body = new byte[len]; await s.ReadExactlyAsync(body); using var d = JsonDocument.Parse(body); await Program.Island.Dispatcher.InvokeAsync(() => Do(d.RootElement)); await Reply(s, "200 OK", "application/json", "{}"u8.ToArray());
+                    var lines = Encoding.UTF8.GetString(head.ToArray()).Split("\r\n"); var first = lines[0].Split(' '); if (first.Length < 2) return; long len = 0; bool json = false; string host = "", origin = ""; foreach (var h in lines.Skip(1)) { if (h.StartsWith("content-length:", StringComparison.OrdinalIgnoreCase)) long.TryParse(h[15..].Trim(), out len); if (h.StartsWith("content-type:", StringComparison.OrdinalIgnoreCase)) json = h.Contains("application/json", StringComparison.OrdinalIgnoreCase); if (h.StartsWith("host:", StringComparison.OrdinalIgnoreCase)) host = h[5..].Trim(); if (h.StartsWith("origin:", StringComparison.OrdinalIgnoreCase)) origin = h[7..].Trim(); }
+                    // Чужим сайтам нельзя: принимаем только адрес из цифр и запросы своей страницы
+                    if (host != "" && !IPAddress.TryParse(host.Split(':')[0], out _)) return; bool site = origin == Site; if (origin != "" && !site && origin != "http://" + host) return; var more = site ? $"Access-Control-Allow-Origin: {Site}\r\nVary: Origin\r\n" : ""; Task Say(string code, string type, byte[] b) => Reply(s, code, type, b, more);
+                    var url = first[1].Split('?', 2); var p = url[0].Split('/'); if (first[0] == "OPTIONS") { if (!site) return; more += "Access-Control-Allow-Methods: GET, POST\r\nAccess-Control-Allow-Headers: content-type\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Max-Age: 600\r\n"; await Say("204 No Content", "text/plain", []); continue; }
+                    // Сама страница ничего не умеет без пропуска, поэтому открывается всем в домашней сети
+                    if (first[0] == "GET" && (p.Length == 2 || p.Length == 3 && p[2] == ""))
+                    {
+                        var f = p.Length == 3 ? "" : p[1]; if (f == "") await Say("200 OK", "text/html; charset=utf-8", File_("phone.html")); else if (f == "manifest.json") await Say("200 OK", "application/manifest+json; charset=utf-8", Encoding.UTF8.GetBytes(Manifest)); else if (f is "icon-192.png" or "icon-512.png") await Say("200 OK", "image/png", File_(f));
+                        else if (f == "hello") await Say("200 OK", "application/json", JsonSerializer.SerializeToUtf8Bytes(new { app = "ostrovok", pc = Environment.MachineName, pin = Pin?.Length ?? 0, closed = Closed })); else await Say("404 Not Found", "text/plain", []); continue;
+                    }
+                    if (first[0] == "POST" && p.Length == 2 && p[1] == "pin")
+                    {
+                        if (!json || len is <= 0 or > 200) return; var pb = new byte[len]; await s.ReadExactlyAsync(pb); using var pd = JsonDocument.Parse(pb); bool was = Closed; var token = Enter(pd.RootElement.GetProperty("pin").GetString()); if (token != null) Tell("Подключился телефон"); else { if (!was && Closed) Tell("Пять ошибок в цифрах: вход с телефона закрыт"); await Task.Delay(800); }
+                        await Say("200 OK", "application/json", JsonSerializer.SerializeToUtf8Bytes(new { token, left = Tries - misses, closed = Closed })); continue;
+                    }
+                    var want = Encoding.ASCII.GetBytes(Settings.S.PhoneToken ?? ""); if (p.Length < 3 || want.Length == 0 || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(p[1]), want)) { if (len > 0) return; await Task.Delay(800); await Say("401 Unauthorized", "text/plain", "нет"u8.ToArray()); continue; } Seen = DateTime.Now;
+                    if (first[0] == "GET")
+                    {
+                        if (p[2] == "state") await Say("200 OK", "application/json", await State()); else if (p[2] == "cover") await Say("200 OK", "image/jpeg", Cover()); else if (p[2] == "keys") await Say("200 OK", "application/json", await Program.Island.Dispatcher.InvokeAsync(() => JsonSerializer.SerializeToUtf8Bytes(Keys)));
+                        else if (p[2] == "apps") { await Apps.Load(); await Say("200 OK", "application/json", JsonSerializer.SerializeToUtf8Bytes(Apps.List.Select(q => q.Name).Distinct().Order())); } else await Say("404 Not Found", "text/plain", []); continue;
+                    }
+                    if (first[0] != "POST") return; if (p[2] == "file") { wait.CancelAfter(TimeSpan.FromMinutes(20)); var name = await Take(s, url.Length > 1 ? Uri.UnescapeDataString(url[1]) : "файл", len); await Say("200 OK", "application/json", JsonSerializer.SerializeToUtf8Bytes(new { ok = name != null, name })); if (name == null) return; continue; }
+                    if (p[2] is not ("do" or "keys") || !json || len is <= 0 or > 120000) return; var body = new byte[len]; await s.ReadExactlyAsync(body); using var d = JsonDocument.Parse(body); if (p[2] == "keys") { var list = Clean(d.RootElement.Deserialize<List<PhoneKey>>()); await Program.Island.Dispatcher.InvokeAsync(() => { Settings.S.PhoneKeys = list; Settings.Save(); }); await Say("200 OK", "application/json", "{}"u8.ToArray()); continue; } var m = await Program.Island.Dispatcher.InvokeAsync(() => Do(d.RootElement)); await Say("200 OK", "application/json", JsonSerializer.SerializeToUtf8Bytes(new { m }));
                 }
             }
         }
         catch (Exception e) { if (Program.Testing) Program.Log("phone: " + e.Message); }
     }
-    static async Task Reply(Stream s, string code, string type, byte[] b) { await s.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {code}\r\nContent-Type: {type}\r\nContent-Length: {b.Length}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: keep-alive\r\n\r\n")); await s.WriteAsync(b); await s.FlushAsync(); }
+    static async Task Reply(Stream s, string code, string type, byte[] b, string more = "") { await s.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {code}\r\nContent-Type: {type}\r\nContent-Length: {b.Length}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n{more}Connection: keep-alive\r\n\r\n")); await s.WriteAsync(b); await s.FlushAsync(); }
     static async Task<byte[]> State() => await Program.Island.Dispatcher.InvokeAsync(() => JsonSerializer.SerializeToUtf8Bytes(new { title = Media.Has ? Media.Title : "", artist = Media.Artist, playing = Media.Playing, pos = Media.Position, dur = Media.Duration, vol = Math.Round(Volume.Value * 100), line = Lyrics.Current, cover = Media.Cover == null ? 0 : (Media.Title + Media.Artist).GetHashCode(), power = Settings.S.PhonePower, cpu = Math.Round(Pc.Cpu * 100), pc = Environment.MachineName }));
     static byte[] Cover() { var c = Media.Cover; if (c == null) return []; var e = new JpegBitmapEncoder { QualityLevel = 88 }; e.Frames.Add(BitmapFrame.Create(c)); var m = new MemoryStream(); e.Save(m); return m.ToArray(); }
     /// <summary>Файл с телефона кладётся в «Загрузки» и сам не открывается.</summary>
@@ -114,20 +155,53 @@ static class Phone
         _ = Program.Island.Dispatcher.BeginInvoke(() => Program.Island.Flash("С телефона: " + Path.GetFileName(to), null, 6)); return Path.GetFileName(to);
     }
 
-    static void Key_(byte k) { keybd_event(k, 0, 1, 0); keybd_event(k, 0, 3, 0); }
-    static void Do(JsonElement e)
+    // ---------- свои клавиши ----------
+    static List<PhoneKey> Keys => Settings.S.PhoneKeys ?? [new() { N = "Копировать", V = "ctrl+c", C = 1 }, new() { N = "Вставить", V = "ctrl+v", C = 1 }, new() { N = "Отменить", V = "ctrl+z", C = 1 }];
+    static List<PhoneKey> Clean(List<PhoneKey> l)
+    {
+        string Cut(string s, int n) { s = (s ?? "").Trim(); return s.Length > n ? s[..n] : s; } return (l ?? []).Where(k => k is { T: "keys" or "text" or "site" or "app" } && !string.IsNullOrEmpty(k.V) && (k.T != "keys" || Combo(k.V) != null)).Take(60).Select(k => new PhoneKey { N = Cut(k.N, 24), T = k.T, V = k.T == "text" ? k.V[..Math.Min(500, k.V.Length)] : Cut(k.V, 500), C = Math.Clamp(k.C, 0, 5), H = k.H && k.T == "keys" }).ToList();
+    }
+    static readonly Dictionary<string, byte> codes = new() { ["ctrl"] = 0x11, ["shift"] = 0x10, ["alt"] = 0x12, ["win"] = 0x5B, ["enter"] = 13, ["back"] = 8, ["esc"] = 27, ["left"] = 37, ["up"] = 38, ["right"] = 39, ["down"] = 40, ["space"] = 32, ["tab"] = 9, ["del"] = 0x2E, ["ins"] = 0x2D, ["home"] = 0x24, ["end"] = 0x23, ["pgup"] = 0x21, ["pgdn"] = 0x22, ["prtsc"] = 0x2C, ["caps"] = 0x14, ["plus"] = 0xBB, ["minus"] = 0xBD, ["comma"] = 0xBC, ["period"] = 0xBE, ["slash"] = 0xBF, ["tilde"] = 0xC0 };
+    /// <summary>«ctrl+shift+a» → коды клавиш; null — такой клавиши нет.</summary>
+    static byte[] Combo(string s)
+    {
+        var l = new List<byte>(); foreach (var k in (s ?? "").Split('+')) if (codes.TryGetValue(k, out var c)) l.Add(c); else if (k.Length == 1 && (k[0] is >= 'a' and <= 'z' or >= '0' and <= '9')) l.Add((byte)char.ToUpperInvariant(k[0])); else if (k.Length is 2 or 3 && k[0] == 'f' && int.TryParse(k[1..], out var n) && n is >= 1 and <= 24) l.Add((byte)(0x6F + n)); else return null; return l.Count is 0 or > 6 ? null : l.ToArray();
+    }
+    [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
+    static void Press(byte k, bool up) => keybd_event(k, (byte)MapVirtualKey(k, 0), (k is >= 0x21 and <= 0x28 or 0x2C or 0x2D or 0x2E or 0x5B ? 1u : 0) | (up ? 2u : 0), 0); // игры смотрят на номер клавиши, а не только на код
+    static void Tap(byte[] c) { foreach (var k in c) Press(k, false); foreach (var k in c.Reverse()) Press(k, true); }
+    // Удержание: телефон напоминает о нём каждые полсекунды. Если связь пропала, клавиша отпускается сама
+    static readonly Dictionary<string, (byte[] Keys, DateTime Till)> held = new(); static System.Windows.Threading.DispatcherTimer watch;
+    static void Hold(string s)
+    {
+        if (Combo(s) is not { } c) return; if (!held.ContainsKey(s)) foreach (var k in c) Press(k, false); held[s] = (c, DateTime.Now.AddSeconds(2)); if (watch == null) { watch = new() { Interval = TimeSpan.FromMilliseconds(300) }; watch.Tick += (_, _) => { foreach (var k in held.Where(h => h.Value.Till < DateTime.Now).Select(h => h.Key).ToList()) Free(k); if (held.Count == 0) watch.Stop(); }; } watch.Start();
+    }
+    static void Free(string s) { if (!held.Remove(s, out var h)) return; foreach (var k in h.Keys.Reverse()) if (!held.Values.Any(o => o.Keys.Contains(k))) Press(k, true); }
+    static string Run(PhoneKey k)
+    {
+        switch (k.T)
+        {
+            case "keys": if (Combo(k.V) is { } c) Tap(c); return null;
+            case "text": return Native.TypeText(k.V) ? null : "Сначала щёлкните на ПК туда, где нужен текст";
+            case "site": var u = k.V.Contains("://") ? k.V : "https://" + k.V; if (!Uri.TryCreate(u, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return "Это не похоже на адрес сайта"; Commands.Shell(uri.AbsoluteUri); return null;
+            default: var (app, score) = Apps.Find(k.V); if (app == null || score < 62) return "Не нашлась программа «" + k.V + "»"; Apps.Start(app); return "Открываю " + app.Name;
+        }
+    }
+    static string Do(JsonElement e)
     {
         string a = e.GetProperty("a").GetString(); double V(string n = "v") => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? Math.Clamp(v.GetDouble(), -100000, 100000) : 0; string T() => e.TryGetProperty("v", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : "";
         switch (a)
         {
             case "play": if (Media.Has) Media.Toggle(); else Native.MediaKey(0xB3); break; case "next": Media.Next(); break; case "prev": Media.Prev(); break; case "seek": if (Media.Duration > 0) Media.Seek(Math.Clamp(V(), 0, 1) * Media.Duration); break;
             case "vol": Volume.Value = Math.Clamp(V() / 100, 0, 1); break; case "mute": Native.MediaKey(0xAD); break;
-            case "move": mouse_event(1, (int)V("x"), (int)V("y"), 0, 0); break; case "click": { uint f = V() == 2 ? 8u : 2u; mouse_event(f, 0, 0, 0, 0); mouse_event(f * 2, 0, 0, 0, 0); break; } case "down": mouse_event(2, 0, 0, 0, 0); break; case "up": mouse_event(4, 0, 0, 0, 0); break; case "wheel": mouse_event(0x800, 0, 0, (int)V(), 0); break;
-            case "text": Native.TypeText(T()); break; case "key": if (new Dictionary<string, byte> { ["enter"] = 13, ["back"] = 8, ["esc"] = 27, ["left"] = 37, ["up"] = 38, ["right"] = 39, ["down"] = 40, ["space"] = 32, ["tab"] = 9, ["f"] = 0x46, ["f5"] = 0x74, ["win"] = 0x5B }.TryGetValue(T(), out var k)) Key_(k); break;
+            case "move": mouse_event(1, (int)V("x"), (int)V("y"), 0, 0); break; case "click": { uint f = V() == 2 ? 8u : 2u; mouse_event(f, 0, 0, 0, 0); mouse_event(f * 2, 0, 0, 0, 0); break; } case "down": mouse_event(2, 0, 0, 0, 0); break; case "up" when T() == "": mouse_event(4, 0, 0, 0, 0); break; case "wheel": mouse_event(0x800, 0, 0, (int)V(), 0); break;
+            case "text": return Native.TypeText(T()) ? "Напечатано" : "Сначала щёлкните на ПК туда, где нужен текст"; case "key": if (Combo(T()) is { } c) Tap(c); break; case "hold": Hold(T()); break; case "up" when T() != "": Free(T()); break;
+            case "mine": int at = (int)V(); if (at < 0 || at >= Keys.Count || !e.TryGetProperty("k", out var same) || Keys[at].V != same.GetString()) return "Клавиши изменились: откройте вкладку ещё раз"; return Run(Keys[at]);
             case "copy": if (T() != "") try { Clipboard.SetText(T()); Program.Island.Flash("Текст с телефона в буфере", null, 4); } catch { } break; case "desk": Native.MinimizeAll(); break;
             case "off" or "restart" or "sleep" or "lock" or "cancel" when Settings.S.PhonePower:
                 if (a == "lock") Native.LockWorkStation(); else if (a == "sleep") System.Windows.Forms.Application.SetSuspendState(System.Windows.Forms.PowerState.Suspend, false, false); else if (a == "cancel") { Commands.Shell("shutdown.exe", "/a"); Program.Island.Flash("Выключение отменено", null, 4); } else { Commands.Shell("shutdown.exe", (a == "off" ? "/s" : "/r") + " /t 20"); Program.Island.Flash(a == "off" ? "Выключаюсь через 20 секунд: команда с телефона" : "Перезагружаюсь через 20 секунд: команда с телефона", null, 20); } break;
         }
+        return null;
     }
     /// <summary>Пропустит ли Windows телефон: null — ещё не знаем.</summary>
     public static bool? Allowed; static bool checking;
@@ -158,8 +232,11 @@ static partial class Pages
     {
         var qr = new QrView(216) { Visibility = Visibility.Hidden }; var stat = Ui.Text("", 13, Ui.Accent, true, true); var link = Ui.Text("", 11.5, Ui.Dim, false, true); int t = 0; qr.Cursor = System.Windows.Input.Cursors.Hand; qr.ToolTip = "Нажмите, чтобы показать крупно"; qr.MouseLeftButtonUp += (_, _) => QrView.Big(qr.Text); var open = Ui.TextBtn("Открыть доступ телефону", Phone.Firewall, true, "\uE83D"); open.Visibility = Visibility.Collapsed; var off = Ui.Text("Включите пульт справа, и здесь появится код", 13, Ui.Dim, false, true); off.TextAlignment = TextAlignment.Center; off.Width = 180; var spot = new Grid { Width = 216, Height = 216 }; spot.Children.Add(new Border { Background = Ui.Card, CornerRadius = new(14), Child = off }); spot.Children.Add(qr);
         var left = Ui.V(spot, stat.At(0, 12, 0, 6), open, link.At(0, 4)); left.Width = 216; var sw = Ui.Switch("Пульт включён", "Телефон должен быть в той же сети Wi-Fi", () => S.PhoneOn, v => { S.PhoneOn = v; if (v) Phone.Start(); else Phone.Stop(); t = 0; });
-        var how = Ui.Box(Ui.V(Head("Пульт с телефона"), sw, Ui.Switch("Разрешить выключать ПК", "Выключение, перезагрузка, сон и блокировка", () => S.PhonePower, v => S.PhonePower = v), Ui.Text("Наведите камеру телефона на код и откройте ссылку. Можно переключать песни, менять громкость, водить мышкой, печатать, отправлять файлы и выключать компьютер. Приложение на телефон не нужно.", 12.5, Ui.Dim, false, true).At(0, 8)));
+        var how = Ui.Box(Ui.V(Head("Пульт с телефона"), sw, Ui.Switch("Разрешить выключать ПК", "Выключение, перезагрузка, сон и блокировка", () => S.PhonePower, v => S.PhonePower = v), Ui.Text("Наведите камеру телефона на код и откройте ссылку. Там музыка, громкость, мышка, текст, файлы и свои клавиши. Для Android есть отдельное приложение: оно само находит этот компьютер, нужны только ваши цифры.", 12.5, Ui.Dim, false, true).At(0, 8, 0, 10), Ui.TextBtn("Приложение для Android", () => QrView.Big("https://tarlapanbogdan24-eng.github.io/Ostrovok/ostrovok.apk"), true, "\uE8EA").Tip("Покажет код: наведите камеру телефона, и приложение скачается")));
+        var note = Ui.Text("", 12, Ui.Dim, false, true); var reopen = Ui.TextBtn("Открыть вход", () => { Phone.Reopen(); t = 0; }, true); reopen.HorizontalAlignment = HorizontalAlignment.Left; var pin = Ui.Input(S.PhonePin ?? "", 110); pin.MaxLength = 6; pin.FontSize = 20; pin.TextAlignment = TextAlignment.Center;
+        pin.TextChanged += (_, _) => { var d = string.Concat(pin.Text.Where(char.IsAsciiDigit)); if (d != pin.Text) { pin.Text = d; pin.CaretIndex = d.Length; return; } S.PhonePin = d.Length >= 2 ? d : null; Phone.Reopen(); Settings.Save(); t = 0; };
+        var digits = Ui.Box(Ui.V(Head("Вход по своим цифрам"), Ui.Row("Ваши цифры", "От 2 до 6 цифр. Чем больше, тем труднее угадать", pin), note.At(0, 6, 0, 8), reopen));
         var help = Ui.Box(Ui.V(Head("Если страница не открывается"), Ui.Text("При первом включении Windows может спросить про доступ к сети: нажмите «Разрешить». Если не спросила или вы отказались, нажмите кнопку ниже: телефонам из вашей сети откроется доступ только к этому пульту.", 12, Ui.Dim, false, true).At(0, 0, 0, 10), Ui.Wrap(Ui.TextBtn("Разрешить в брандмауэре", Phone.Firewall, false, "\uE83D"), Ui.TextBtn("Новый код", () => { Phone.NewToken(); t = 0; }).Tip("Старые телефоны потеряют доступ"))));
-        return (Ui.Cols("auto *", left, Scroll(Ui.V(how, help)).At(18)), () => { if (t % 50 == 0 && Phone.On) Phone.Check(); if (t++ % 10 == 0) { var u = Phone.Url(); qr.Set(u); qr.Visibility = u == null ? Visibility.Hidden : Visibility.Visible; link.Text = u == null ? "" : "Нажмите на код, чтобы показать его крупно. Или наберите в телефоне:\n" + u.Replace("http://", "") + "\n\nНе показывайте код чужим: по нему можно управлять этим ПК"; off.Text = Phone.Error ?? (Phone.On && u == null ? "Компьютер не подключён к домашней сети" : "Включите пульт справа, и здесь появится код"); } stat.Text = !Phone.On ? "" : (DateTime.Now - Phone.Seen).TotalSeconds < 6 ? "Телефон подключён" : Phone.Allowed == false ? "Windows не пускает телефон к этому ПК" : "Жду телефон"; open.Visibility = Phone.On && Phone.Allowed == false && (DateTime.Now - Phone.Seen).TotalSeconds > 6 ? Visibility.Visible : Visibility.Collapsed; });
+        return (Ui.Cols("auto *", left, Scroll(Ui.V(how, digits, help)).At(18)), () => { if (t % 50 == 0 && Phone.On) Phone.Check(); if (t++ % 10 == 0) { reopen.Visibility = Phone.Closed ? Visibility.Visible : Visibility.Collapsed; note.Text = Phone.Closed ? "Кто-то пять раз ошибся в цифрах, поэтому вход закрыт. Если это были вы, откройте его снова" : S.PhonePin == null ? "Пока цифр нет, войти можно только по коду слева" : "Откройте на телефоне " + (Phone.Home_ ?? "адрес под кодом") + " и введите эти цифры. После пяти ошибок вход закроется"; var u = Phone.Url(); qr.Set(u); qr.Visibility = u == null ? Visibility.Hidden : Visibility.Visible; link.Text = u == null ? "" : "Нажмите на код, чтобы показать его крупно. Или наберите в телефоне:\n" + Phone.Home_ + "\n\nНе показывайте код чужим: по нему можно управлять этим ПК"; off.Text = Phone.Error ?? (Phone.On && u == null ? "Компьютер не подключён к домашней сети" : "Включите пульт справа, и здесь появится код"); } stat.Text = !Phone.On ? "" : (DateTime.Now - Phone.Seen).TotalSeconds < 6 ? "Телефон подключён" : Phone.Allowed == false ? "Windows не пускает телефон к этому ПК" : "Жду телефон"; open.Visibility = Phone.On && Phone.Allowed == false && (DateTime.Now - Phone.Seen).TotalSeconds > 6 ? Visibility.Visible : Visibility.Collapsed; });
     }
 }
