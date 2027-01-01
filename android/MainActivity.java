@@ -8,6 +8,8 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.*;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.*;
@@ -99,6 +101,11 @@ public class MainActivity extends Activity {
             prefs.edit().putString("host", host).apply();
             runOnUiThread(MainActivity.this::load);
         }
+        @JavascriptInterface public void file(String path, String name, String type, String how) {
+            if (loading || !path.matches("[a-z0-9]{11}/get/[0-9a-f]{12}")) return;
+            loading = true;
+            new Thread(() -> fetch(path, name, type == null || type.isEmpty() ? "application/octet-stream" : type, "share".equals(how))).start();
+        }
         @JavascriptInterface public void scan() {
             if (!scanning.compareAndSet(false, true)) return;
             new Thread(() -> {
@@ -108,6 +115,43 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> web.evaluateJavascript(js, null));
             }).start();
         }
+    }
+
+    private volatile boolean loading;
+    private void tell(String state, int percent) {
+        String js = "window.fileState&&fileState(" + JSONObject.quote(state) + "," + percent + ")";
+        runOnUiThread(() -> web.evaluateJavascript(js, null));
+    }
+    private static void wipe(File f) { File[] l = f.listFiles(); if (l != null) for (File x : l) wipe(x); f.delete(); }
+
+    /** Скачивает файл с компьютера во временную папку и отдаёт его другой программе: открыть или отправить. */
+    private void fetch(String path, String name, String type, boolean share) {
+        HttpURLConnection h = null;
+        try {
+            String clean = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
+            if (clean.isEmpty() || clean.equals(".") || clean.equals("..")) clean = "file";
+            if (clean.length() > 90) clean = clean.substring(clean.length() - 90);
+            File root = Files.dir(this);
+            File[] old = root.listFiles();
+            if (old != null) for (File f : old) if (System.currentTimeMillis() - f.lastModified() > 86400000L) wipe(f);
+            File dir = new File(root, Long.toHexString(System.currentTimeMillis())), to = new File(dir, clean);
+            if (!dir.mkdirs()) throw new IOException("mkdir");
+            h = (HttpURLConnection) new URL("http://" + prefs.getString("host", "") + "/" + path).openConnection(Proxy.NO_PROXY);
+            h.setConnectTimeout(5000); h.setReadTimeout(20000); h.setInstanceFollowRedirects(false);
+            if (h.getResponseCode() != 200) { tell("Компьютер не отдал файл: обновите список", 0); return; }
+            long size = h.getContentLengthLong(), got = 0; int shown = -1;
+            if (size > root.getUsableSpace()) { tell("На телефоне мало места", 0); return; }
+            try (InputStream in = h.getInputStream(); FileOutputStream out = new FileOutputStream(to)) {
+                byte[] b = new byte[65536];
+                for (int n; (n = in.read(b)) > 0; ) { out.write(b, 0, n); got += n; int p = size > 0 ? (int) (got * 100 / size) : 50; if (p != shown) { shown = p; tell("load", p); } }
+            }
+            if (size > 0 && got != size) throw new IOException("short");
+            Uri u = Files.uri(to, type);
+            Intent i = share ? new Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, u) : new Intent(Intent.ACTION_VIEW).setDataAndType(u, type);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); i.setClipData(ClipData.newRawUri(clean, u));
+            Intent go = share ? Intent.createChooser(i, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) : i;
+            runOnUiThread(() -> { try { startActivity(go); tell("ok", 0); } catch (RuntimeException e) { tell("Нет программы для такого файла. Попробуйте «Отправить»", 0); } });
+        } catch (IOException | RuntimeException e) { android.util.Log.w("Ostrovok", "file", e); tell("Не получилось скачать", 0); } finally { if (h != null) h.disconnect(); loading = false; }
     }
 
     /** Спрашивает все адреса домашней сети, нет ли там Островка. */

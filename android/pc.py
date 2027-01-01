@@ -29,6 +29,15 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.say(dict(title='Jingle Bells', artist='Test', playing=True, pos=30, dur=120, vol=40, line='', cover=0, power=True, cpu=12, pc='TEST-PC'))
         if self.path == f'/{TOKEN}/keys':
             return self.say([dict(n='', t='text', v='COPYKEY', c=1, h=False)])
+        if self.path == f'/{TOKEN}/files':
+            return self.say([dict(id='0123456789ab', name='Привет.txt', size=12, type='text/plain')])
+        if self.path == f'/{TOKEN}/get/0123456789ab':
+            b = 'FILETEXT1234'.encode()
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+            return
         self.say({}, 401)
 
     def do_POST(self):
