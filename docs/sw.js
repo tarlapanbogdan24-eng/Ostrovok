@@ -1,5 +1,5 @@
 // Страница пульта открывается даже без интернета. Запросы к компьютеру сюда не попадают
-const NAME = 'ostrovok-2.2.1', FILES = ['./', 'manifest.json', 'icon-192.png', 'icon-512.png'];
+const NAME = 'ostrovok-2.3.1', FILES = ['./', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('ostrovok-') && n !== NAME).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
