@@ -9,6 +9,7 @@ tap() {
 }
 tapin() { for i in $(seq 10); do dump; P=$(python3 android/find.py "~$1"); [ -n "$P" ] && { adb shell input tap $P; echo "OK нажато: $1"; return 0; }; sleep 2; done; echo "НЕТ на экране: $1"; R=$((R+1)); }
 open_app() { adb shell am start -W -n app.ostrovok.remote/.MainActivity; }
+adb shell settings put global hide_error_dialogs 1 # чужие зависания виртуального телефона не должны закрывать экран
 adb install -r "$1" || R=$((R+1)); adb logcat -c; open_app
 tap 4; shot 1-pin; tap 2; sleep 5; shot 2-music
 tap Клавиши; sleep 2; shot 3-keys; tap COPYKEY; tap ПК; sleep 2; shot 4-pc
