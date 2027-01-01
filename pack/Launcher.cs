@@ -1,4 +1,4 @@
-﻿// Маленькая программа первого запуска. Распаковывает Ostrovok.pack рядом с собой, ставит на своё место настоящий Ostrovok.exe и открывает его.
+// Маленькая программа первого запуска. Распаковывает Ostrovok.pack рядом с собой, ставит на своё место настоящий Ostrovok.exe и открывает его.
 // Собирается компилятором, который есть в каждой Windows 10 и 11 (.NET Framework 4.8), поэтому ничего устанавливать не нужно.
 using System;
 using System.Diagnostics;
@@ -12,8 +12,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Островок: первый запуск")]
 [assembly: AssemblyProduct("Островок")]
-[assembly: AssemblyVersion("2.3.1.0")]
-[assembly: AssemblyFileVersion("2.3.1.0")]
+[assembly: AssemblyVersion("2.4.0.0")]
+[assembly: AssemblyFileVersion("2.4.0.0")]
 
 static class Launcher
 {
