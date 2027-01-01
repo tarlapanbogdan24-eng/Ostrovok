@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, test]
-    paths: ['docs/ostrovok.apk', '.github/workflows/android.yml']
+    paths: ['docs/ostrovok.apk', 'android/version', '.github/workflows/android.yml']
 permissions:
   contents: write
 jobs:
