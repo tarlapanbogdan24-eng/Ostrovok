@@ -2,8 +2,8 @@ name: Приложение для Android
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths: ['docs/ostrovok.apk', '.github/workflows/android.yml']
+    branches: [main, test]
+    paths: ['docs/ostrovok.apk', 'android/version', '.github/workflows/android.yml']
 permissions:
   contents: write
 jobs:
@@ -27,7 +27,8 @@ jobs:
       - name: Выбрать, что проверять
         run: |
           BT=$(ls -d $ANDROID_HOME/build-tools/3[4-9]* | sort -V | tail -1)
-          if [ -f docs/ostrovok.apk ]; then
+          NEED=$(cut -d' ' -f1 android/version)
+          if [ -f docs/ostrovok.apk ] && $BT/aapt2 dump badging docs/ostrovok.apk | grep -q "versionCode='$NEED'"; then
             cp docs/ostrovok.apk android/out/test.apk; echo "Проверяю выложенный APK" | tee result/sign.txt
           else
             keytool -genkeypair -keystore /tmp/k.jks -storepass 123456 -alias a -keyalg RSA -dname CN=test
