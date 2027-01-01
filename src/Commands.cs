@@ -109,6 +109,7 @@ static class Commands
         if (Has(f, @"погромче|громче|гучніше|mai tare|louder|volume up|turn (it )?up")) { Act(() => Volume.Value += .12); return new(L("Громкость ", "Гучність ", "Volum ", "Volume ") + $"{Volume.Value * 100:0}%", Quiet: true); }
         if (Has(f, @"потише|\bтише\b|тихіше|mai incet|quieter|volume down|turn (it )?down")) { Act(() => Volume.Value -= .12); return new(L("Громкость ", "Гучність ", "Volum ", "Volume ") + $"{Volume.Value * 100:0}%", Quiet: true); }
         if (Has(f, @"(перевед\w*|прочитай) (текст )?(с|на) экран|переклад\w* з екран|translate (the )?screen")) { Act(ScreenText.Start); return Silent; }
+        if (Has(f, @"видео (поверх|в угол|в окошк)|(закрепи|вынеси) видео|картинк\w* в картинке")) { Act(Pip.Start); return Silent; }
         if (Has(f, @"(переводи|перевед\w*) видео|субтитры")) { bool off = Has(f, @"выключи|убери|не переводи"); S.SubsOn = !off; Settings.Save(); Subs.Restart(); return new(off ? "Перевод видео выключен" : "Буду переводить видео"); }
         if (Has(f, @"таймер|\btimer\b|cronometru|засеки"))
         {

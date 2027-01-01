@@ -118,7 +118,7 @@ static class Hotkeys
     public static void Fire(int id)
     {
         int i = id - 100; if (i < 0 || i >= Settings.S.Hotkeys.Count) return; var d = Settings.S.Hotkeys[i].Do.Trim();
-        if (d == "listen") Assistant.Toggle(); else if (d == "буфер") Program.Island.Expand(Pages.Clip); else if (d == "исправь") Repair(); else if (d == "экран") ScreenText.Start(); else if (d != "") _ = Assistant.Run(d);
+        if (d == "listen") Assistant.Toggle(); else if (d == "буфер") Program.Island.Expand(Pages.Clip); else if (d == "исправь") Repair(); else if (d == "экран") ScreenText.Start(); else if (d == "видео") Pip.Start(); else if (d != "") _ = Assistant.Run(d);
     }
     static async void Repair()
     {

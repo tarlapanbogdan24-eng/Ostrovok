@@ -74,6 +74,7 @@ static class Voice
         }
         Program.Log("voice: нет свободного порта"); return false;
     }
+    public static string LocalUrl(string page) => Serve() ? $"http://localhost:{port}/{token}/{page}" : null;
     public static string Browser => chrome.Value ?? edge.Value;
     static async Task Accept()
     {
@@ -84,6 +85,7 @@ static class Voice
             {
                 // Адрес содержит секрет, поэтому посторонние сайты сюда не попадут
                 var path = c.Request.Url.AbsolutePath.Trim('/').Split('/'); var e = path.Length >= 2 && path[0] == token ? path[1] == "chrome" ? Chrome : path[1] == "edge" ? Edge : null : null;
+                if (path.Length == 3 && path[0] == token && path[1] == "play" && c.Request.IsLocal && Pip.Page(path[2]) is { } video) { c.Response.ContentType = "text/html; charset=utf-8"; await c.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(video)); c.Response.Close(); continue; }
                 if (e == null || !c.Request.IsLocal) { c.Response.StatusCode = 404; c.Response.Close(); continue; }
                 if (c.Request.IsWebSocketRequest)
                 {

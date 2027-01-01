@@ -12,12 +12,14 @@ namespace Ostrovok;
 static class ScreenText
 {
     static Window win;
-    public static void Start()
+    public static void Start() => Pick("Обведите слова мышью. Esc — отмена", (_, cut) => Work(cut));
+    /// <summary>Затемняет экран и даёт обвести место. done получает место в точках экрана и его снимок.</summary>
+    public static void Pick(string hint, Func<D.Rectangle, D.Bitmap, Task> done)
     {
         if (win != null) { win.Close(); return; } Program.Island.Collapse(); var b = Scr.Bounds; var shot = new D.Bitmap(b.Width, b.Height, D.Imaging.PixelFormat.Format32bppRgb); using (var g = D.Graphics.FromImage(shot)) g.CopyFromScreen(b.Location, default, b.Size);
         var data = shot.LockBits(new(0, 0, b.Width, b.Height), D.Imaging.ImageLockMode.ReadOnly, D.Imaging.PixelFormat.Format32bppRgb); var src = BitmapSource.Create(b.Width, b.Height, 96, 96, PixelFormats.Bgr32, null, data.Scan0, data.Stride * b.Height, data.Stride); shot.UnlockBits(data); src.Freeze();
         var dim = new System.Windows.Shapes.Path { Fill = Ui.B("#90000000") }; var frame = new System.Windows.Shapes.Rectangle { Stroke = Ui.Accent, StrokeThickness = 2, RadiusX = 4, RadiusY = 4, Visibility = Visibility.Collapsed }; var c = new Canvas(); c.Children.Add(new Image { Source = src, Width = Scr.W, Height = Scr.H, Stretch = Stretch.Fill }); c.Children.Add(dim); c.Children.Add(frame);
-        var tip = new Border { Background = Ui.B("#F0101218"), CornerRadius = new(16), Padding = new(18, 10, 18, 10), Child = Ui.Text("Обведите слова мышью. Esc — отмена", 15) }; tip.Measure(new(900, 100)); Canvas.SetLeft(tip, (Scr.W - tip.DesiredSize.Width) / 2); Canvas.SetTop(tip, 70); c.Children.Add(tip);
+        var tip = new Border { Background = Ui.B("#F0101218"), CornerRadius = new(16), Padding = new(18, 10, 18, 10), Child = Ui.Text(hint, 15) }; tip.Measure(new(900, 100)); Canvas.SetLeft(tip, (Scr.W - tip.DesiredSize.Width) / 2); Canvas.SetTop(tip, 70); c.Children.Add(tip);
         var full = new RectangleGeometry(new(0, 0, Scr.W, Scr.H)); dim.Data = full; Point from = default; Rect area = default; bool down = false;
         win = new Window { Title = "Островок: перевод с экрана", WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Topmost = true, Left = b.X / Scr.Scale, Top = b.Y / Scr.Scale, Width = Scr.W, Height = Scr.H, Background = Brushes.Black, Cursor = Cursors.Cross, Content = c };
         win.Closed += (_, _) => { win = null; shot.Dispose(); }; win.KeyDown += (_, e) => { if (e.Key == Key.Escape) win?.Close(); }; win.MouseRightButtonUp += (_, _) => win?.Close(); win.Deactivated += (_, _) => { if (!down) win?.Dispatcher.BeginInvoke(() => win?.Close()); };
@@ -25,7 +27,7 @@ static class ScreenText
         win.MouseMove += (_, e) => { if (!down) return; area = new(from, e.GetPosition(c)); frame.Visibility = Visibility.Visible; Canvas.SetLeft(frame, area.X); Canvas.SetTop(frame, area.Y); frame.Width = area.Width; frame.Height = area.Height; dim.Data = new CombinedGeometry(GeometryCombineMode.Exclude, full, new RectangleGeometry(area)); };
         win.MouseLeftButtonUp += async (_, _) =>
         {
-            if (!down) return; down = false; win.ReleaseMouseCapture(); if (area.Width < 8 || area.Height < 6) { win?.Close(); return; } double k = Scr.Scale; var r = D.Rectangle.Intersect(new((int)(area.X * k), (int)(area.Y * k), (int)(area.Width * k), (int)(area.Height * k)), new(0, 0, b.Width, b.Height)); var cut = shot.Clone(r, D.Imaging.PixelFormat.Format32bppRgb); win?.Close(); using (cut) await Work(cut);
+            if (!down) return; down = false; win.ReleaseMouseCapture(); if (area.Width < 8 || area.Height < 6) { win?.Close(); return; } double k = Scr.Scale; var r = D.Rectangle.Intersect(new((int)(area.X * k), (int)(area.Y * k), (int)(area.Width * k), (int)(area.Height * k)), new(0, 0, b.Width, b.Height)); var cut = shot.Clone(r, D.Imaging.PixelFormat.Format32bppRgb); win?.Close(); using (cut) await done(r, cut);
         };
         win.Show(); win.Activate();
     }
