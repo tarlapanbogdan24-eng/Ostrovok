@@ -1,0 +1,44 @@
+Serving...
+All files should be loaded. Notifying the device.
+Performing Incremental Install
+Success
+Install command complete in 3498 ms
+Starting: Intent { cmp=app.ostrovok.remote/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: app.ostrovok.remote/.MainActivity
+TotalTime: 2648
+WaitTime: 2659
+Complete
+OK нажато: 4
+OK нажато: 2
+OK нажато: Клавиши
+OK нажато: COPYKEY
+OK нажато: ПК
+НЕТ на экране: Файлы
+НЕТ на экране: Привет.txt
+НЕТ на экране: Отправить в приложение
+    topResumedActivity=ActivityRecord{58a6084 u0 app.ostrovok.remote/.MainActivity t8}
+Starting: Intent { cmp=app.ostrovok.remote/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: app.ostrovok.remote/.MainActivity
+TotalTime: 1109
+WaitTime: 1112
+Complete
+OK нажато: Мышка
+    versionCode=2 minSdk=24 targetSdk=34
+    versionName=1.1
+GET /hello host=10.0.2.2:47620 origin=None
+GET /hello host=10.0.2.2:47620 origin=None
+GET /hello host=10.0.2.2:47620 origin=None
+GET /favicon.ico host=10.0.2.2:47620 origin=None
+GET /hello host=10.0.2.2:47620 origin=None
+POST /pin {"pin":"42"} host=10.0.2.2:47620 origin=http://10.0.2.2:47620
+GET /abcdefghjkm/keys host=10.0.2.2:47620 origin=None
+GET /abcdefghjkm/keys host=10.0.2.2:47620 origin=None
+POST /abcdefghjkm/do {"a":"mine","v":0,"k":"COPYKEY"} host=10.0.2.2:47620 origin=http://10.0.2.2:47620
+GET /hello host=10.0.2.2:47620 origin=None
+GET /favicon.ico host=10.0.2.2:47620 origin=None
+GET /abcdefghjkm/keys host=10.0.2.2:47620 origin=None
+ИТОГ: ошибок 3
