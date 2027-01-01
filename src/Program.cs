@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Markup;
@@ -33,6 +34,8 @@ static class Program
         ThreadPool.RegisterWaitForSingleObject(wake, (_, _) => app.Dispatcher.BeginInvoke(() => Island.Expand(Pages.Home)), null, -1, false);
         if (testing && args.Contains("again")) Island.Dispatcher.BeginInvoke(async () => { await Task.Delay(2000); Restart(); });
         testGuard = testing && args.Contains("guard");
+        if (testing && args.FirstOrDefault(a => a.StartsWith("subs=")) is { } sw) Island.Dispatcher.BeginInvoke(async () => { await Task.Delay(4000); Subs.TestPcm = File.ReadAllBytes(sw[5..])[44..]; Subs.Force(true); string was = ""; while (true) { await Task.Delay(300); var s = Subs.State + " | " + Subs.Translator + " | " + Subs.Text; if (s != was) Log("субтитры: " + (was = s)); } });
+        if (testing && args.Contains("toasts")) Island.Dispatcher.BeginInvoke(async () => { Toasts.Note was = null; while (true) { await Task.Delay(100); if (Toasts.Now != was) { was = Toasts.Now; Log(was == null ? "сообщение убрано" : $"на острове: [{was.App}] длиной {was.From.Length}+{was.Text.Length}, длинное {was.Long}, значок {was.Icon != null}"); } } });
         if (testing && args.Contains("ask")) Island.Dispatcher.BeginInvoke(async () => { await Task.Delay(3000); Assistant.Toggle(); });
         if (testing && args.Contains("line")) Island.Dispatcher.BeginInvoke(async () => { await Task.Delay(2000); Pages.DrawLine(); });
         if (shots) _ = Shots(args[1]); else if (Settings.S.City == null) Island.Dispatcher.BeginInvoke(async () => { await Task.Delay(1500); Island.Flash("Привет! Наведите сюда мышь", null, 9); });
@@ -66,13 +69,13 @@ static class Program
 
     static void Tick()
     {
-        DockBar.Quick();
+        DockBar.Quick(); if (!shots) Toasts.Tick();
         tick++; if (tick % 75 == 1) CheckScreen(); Media.Guard(Settings.S.PauseForMic && (Pc.Mic || Assistant.Talking || (testGuard && tick is > 60 and < 110))); Assistant.Tick(); if (tick % 5 == 0) Voice.Tick(); Fx.InApp = !shots && Native.InApp(); if (testing && Fx.InApp != wasInApp) { wasInApp = Fx.InApp; Log("in app " + wasInApp); } Fx.Preview = Island.Expanded && Island.Page == 4;
         if (tick % 5 == 0)
         {
             Fx.Fullscreen = !shots && Native.ForegroundIsFullscreen(); bool soon = Settings.S.FireAuto && (NewYear.FireAt - DateTime.Now).TotalSeconds is > 0 and < 60; bool hide = Fx.FireOn || Fx.Drawing || (Fx.Fullscreen && Settings.S.HideFullscreen && !soon && !Assistant.Busy);
             hideFull = hide; Island.SetGone(hideFull || hideTabs); Walls.Tick(); Glass.Tick(); DockBar.Tick(); if (Fx.InApp != skinApp) { skinApp = Fx.InApp; Island.Skin(); DockBar.Skin(); } if (tick % 15 == 0) Island.KeepOnTop();
-            if (FocusTimer.Check()) Island.Flash("Время вышло!", null, 12);
+            if (FocusTimer.Check()) { Timers.Ring(); Island.Flash("Время вышло!", null, 12); } Timers.Check(); if (!shots) Subs.Tick();
             bool p = Plugged; if (p != plugged) { plugged = p; Island.Flash($"{(p ? "Зарядка подключена" : "Работа от батареи")}, {F.SystemInformation.PowerStatus.BatteryLifePercent * 100:0}%", null, 4); }
         }
         if (Settings.S.FireAuto)
@@ -143,6 +146,19 @@ static class Program
             if (Environment.GetCommandLineArgs().Contains("start"))
             {
                 await Apps.Load(); Log("программ " + Apps.List.Count); async Task S_(string n, string pg, string tx = "", int ms = 1500) { var e = Launch.ForShot(pg, tx); await Task.Delay(ms); Snap(e, Path.Combine(dir, n + ".png"), 670, 720); if (pg == "find") Log($"[{tx}] " + Launch.HitsForTest); } await S_("s-home", "home", "", 14000); await S_("s-home", "home", "", 3000); await S_("s-all", "all", "", 16000); await S_("s-letters", "letters"); foreach (var (t, n) in new[] { ("хром", "s-f1"), ("блютуз", "s-f2"), ("12*7+15%", "s-f3"), ("калк", "s-f4"), ("телега", "s-f5"), ("загрузки", "s-fa"), ("телеграм", "s-fb"), ("отчет", "s-f6"), ("снег", "s-f7"), ("2026", "s-f8"), ("(2+3)*4", "s-f9") }) await S_(n, "find", t, 4500); Exit(); return;
+            }
+            if (Environment.GetCommandLineArgs().Contains("v23"))
+            {
+                await Apps.Load(); var S = Settings.S; void One(FrameworkElement e, string n, double w, double h) { var b = new System.Windows.Controls.Border { Child = e, Background = Ui.B("#35506E"), Padding = new(12) }; b.Measure(new(w, h)); b.Arrange(new(0, 0, w, h)); b.UpdateLayout(); Snap(b, Path.Combine(dir, n + ".png"), w, h); } void Shot(string n) => Snap(Island.ShellForShot, Path.Combine(dir, n + ".png"), 1170, 760);
+                string D(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm") ?? "нет"; Log($"даты: 25.12→{D(Timers.When("25.12", "18:30"))}; 1.1→{D(Timers.When("1.1", ""))}; 29.02→{D(Timers.When("29.02", ""))}; 25.12.2027→{D(Timers.When("25.12.2027", ""))}; 1.1.2020→{D(Timers.When("1.1.2020", ""))}; время 7:05→{D(Timers.When("", "7:05"))}; чушь→{D(Timers.When("завтра", ""))}");
+                S.Timers.Clear(); S.Timers.Add(new() { Name = "День рождения", ToDate = true, End = DateTime.Now.AddDays(44.3) }); S.Timers.Add(new() { Name = "Пицца", End = DateTime.Now.AddSeconds(754), Total = 754 }); S.Timers.Add(new() { Name = "Секунда", End = DateTime.Now.AddSeconds(-1), Total = 1 }); Timers.Check(); Log("сработал: " + S.Timers[2].Done);
+                var (tv, tu) = Timers.Widget(); tu(); One(tv, "timer", 300, 420); var plus = ((System.Windows.Controls.StackPanel)tv).Children.OfType<System.Windows.Controls.Border>().Last(); plus.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.InputManager.Current.PrimaryMouseDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent }); ((System.Windows.Controls.Border)System.Windows.Media.VisualTreeHelper.GetParent(tv)).Child = null; One(tv, "timer2", 300, 560);
+                var (fv, fu) = WidgetsPlus.Face(); fu(); One(fv, "face", 240, 240); var (cv, cu) = WidgetsPlus.ClockVideo(); cu(); One(cv, "clock", 380, 230); var (gv, _) = WidgetsPlus.Gif(); One(gv, "gif", 270, 190); foreach (var t in new[] { .2, 1.3 }) One(LaunchFx.ForShot(t), "fx" + t.ToString(CultureInfo.InvariantCulture), 324, 324);
+                var n1 = Toasts.Parse("38833FF26BA1D.UnigramPreview_g9c9v27vpyspw!App", "<toast launch=\"chat_id=1&amp;session=0\"><visual><binding template=\"ToastGeneric\"><text>Канал</text><text>Новый   пост\nв канале</text><text placement=\"attribution\">сайт</text></binding></visual></toast>"); Log($"сообщение: {n1.App} | {n1.From} | {n1.Text} | {n1.Launch} | длинное {n1.Long}"); Log("служебное: " + (Toasts.Parse("Windows.Defender.SecurityCenter", "<toast/>") == null)); Log("кто отвечает за веб-телеграм: " + (Apps.List.FirstOrDefault(a => a.Id.StartsWith("Chrome._crx")) is { } crx ? Toasts.Clsid(crx.Id)?.ToString() ?? "нет" : "программы нет"));
+                foreach (var (what, txt) in new[] { ("англ", "The quick brown fox jumps over the lazy dog. It was not in the house with you."), ("рус", "Съешь ещё этих мягких французских булок, да выпей чаю") }) { using var bm = new System.Drawing.Bitmap(620, 60); using (var g = System.Drawing.Graphics.FromImage(bm)) { g.Clear(System.Drawing.Color.FromArgb(30, 32, 44)); g.DrawString(txt, new System.Drawing.Font("Segoe UI", 11), System.Drawing.Brushes.White, 6, 18); } Log($"чтение {what}: {await ScreenText.Read(bm)}"); }
+                Log("перевод: " + await Commands.Translate("Good morning, how are you?", "Autodetect", "ru")); Log("ответ Claude: " + Ai.Parse("claude", "{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"\"},{\"type\":\"text\",\"text\":\"Привет\"}]}", out _) + ", отказ: " + (Ai.Parse("claude", "{\"stop_reason\":\"refusal\",\"content\":[]}", out var rf) == null && rf) + ", другие: " + Ai.Parse("openai", "{\"choices\":[{\"message\":{\"content\":\"Ок\"}}]}", out _));
+                Ai.Key = "sk-ant-test-not-real"; Log($"ключ: сервис {S.AiKind}, в файле открыто {S.AiKey.Contains("test")}, читается {Ai.Key == "sk-ant-test-not-real"}"); var (at, ae) = await Ai.Ask("проверка", false); Log($"чужой ключ: {at ?? ae}");
+                Island.ShotState(true, Pages.Helper); await Task.Delay(900); Shot("helper"); Ai.Key = ""; Island.ShotState(true, 7); await Task.Delay(900); Shot("settings"); Island.ShotState(true, 3); await Task.Delay(700); Shot("widgets"); S.PhoneOn = true; Phone.Start(); Phone.Share([Environment.ProcessPath]); Island.ShotState(true, Pages.Remote); await Task.Delay(1500); Shot("phone"); Log("ошибок нет"); Exit(); return;
             }
             if (Environment.GetCommandLineArgs().Contains("v20"))
             {

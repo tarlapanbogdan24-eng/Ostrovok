@@ -132,7 +132,7 @@ static unsafe class Native
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int size);
 
     /// <summary>Обычное окно программы, которое сейчас действительно видно.</summary>
-    static bool IsAppWindow(IntPtr h)
+    public static bool IsAppWindow(IntPtr h)
     {
         if (!IsWindowVisible(h) || IsIconic(h) || IsShell(h) || (GetWindowLong(h, GWL_EXSTYLE).ToInt64() & (EX_TOOL | EX_NOACTIVATE | EX_TRANSPARENT)) != 0) return false;
         if (DwmGetWindowAttribute(h, 14, out var cloaked, 4) == 0 && cloaked != 0) return false;

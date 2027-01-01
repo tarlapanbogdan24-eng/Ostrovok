@@ -93,6 +93,7 @@ class Settings
     public List<string> TypeSkip { get; set; } = new();
     public string TypeLast { get; set; }
     public bool ClipsOn { get; set; } = true;
+    public bool ClipFlash { get; set; } = true;
     public bool GlassIsland { get; set; }
     public bool GlassWidgets { get; set; }
     public string IslandColor { get; set; }
@@ -109,6 +110,21 @@ class Settings
     public bool PhonePower { get; set; } = true;
     public string PhonePin { get; set; }
     public List<PhoneKey> PhoneKeys { get; set; }
+    public List<string> PhoneFiles { get; set; } = new();
+    public bool ToastsOn { get; set; } = true;
+    public List<string> ToastSkip { get; set; } = new();
+    public List<TimerItem> Timers { get; set; } = new();
+    public string GifFile { get; set; }
+    public string ClockFile { get; set; }
+    public string AiKey { get; set; }
+    public string AiKind { get; set; } = "claude";
+    public string AiModel { get; set; }
+    // Перевод видео. Режим: 0 — на острове, 1 — поверх экрана
+    public bool SubsOn { get; set; }
+    public int SubsMode { get; set; }
+    public string SubsLang { get; set; } = "en";
+    public bool SubsSkipOwn { get; set; } = true;
+    public bool LaunchFxOn { get; set; } = true;
     public bool ChatFlash { get; set; } = true;
     // Своя панель. DockOld — как стояла панель Windows до нас, чтобы вернуть; -1 — мы её не трогали
     public bool DockOn { get; set; }
@@ -158,7 +174,7 @@ class Settings
     {
         try { if (File.Exists(FilePath)) S = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new(); }
         catch { try { File.Copy(FilePath, FilePath + ".bad", true); } catch { } S = new(); }
-        S.Hotkeys ??= [new() { Mods = 6, Key = 0x20, Do = "listen" }]; if (S.Rev < 16) { S.Rev = 16; void Key(int k, string d) { if (!S.Hotkeys.Any(h => h.Do == d)) S.Hotkeys.Add(new() { Mods = 6, Key = k, Do = d }); } Key(0x77, "исправь"); Key(0x78, "буфер"); } S.VoiceRate = Math.Clamp(S.VoiceRate, .7, 1.5); S.Perf = Math.Clamp(S.Perf, 0, 3); S.GameBest ??= new(); S.StartUse ??= new(); S.DockSize = Math.Clamp(S.DockSize, 32, 72); S.GameLevel = Math.Clamp(S.GameLevel, 0, 3); S.IslandScale = Math.Clamp(S.IslandScale, .7, 1.3); S.PileMax = Math.Clamp(S.PileMax, 10, 260);
+        S.Hotkeys ??= [new() { Mods = 6, Key = 0x20, Do = "listen" }]; if (S.Rev < 16) { S.Rev = 16; void Key(int k, string d) { if (!S.Hotkeys.Any(h => h.Do == d)) S.Hotkeys.Add(new() { Mods = 6, Key = k, Do = d }); } Key(0x77, "исправь"); Key(0x78, "буфер"); } if (S.Rev < 17) { S.Rev = 17; if (!S.Hotkeys.Any(h => h.Do == "экран")) S.Hotkeys.Add(new() { Mods = 2, Key = 0x79, Do = "экран" }); } S.Timers ??= new(); S.ToastSkip ??= new(); S.PhoneFiles ??= new(); if (!Subs.Langs.Any(l => l.Code == S.SubsLang)) S.SubsLang = "en"; S.VoiceRate = Math.Clamp(S.VoiceRate, .7, 1.5); S.Perf = Math.Clamp(S.Perf, 0, 3); S.GameBest ??= new(); S.StartUse ??= new(); S.DockSize = Math.Clamp(S.DockSize, 32, 72); S.GameLevel = Math.Clamp(S.GameLevel, 0, 3); S.IslandScale = Math.Clamp(S.IslandScale, .7, 1.3); S.PileMax = Math.Clamp(S.PileMax, 10, 260);
     }
 
     /// <summary>Сохраняет с задержкой, чтобы не писать на диск при каждом движении.</summary>

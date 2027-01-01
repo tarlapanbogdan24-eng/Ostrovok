@@ -45,13 +45,19 @@ static class Commands
     static readonly Regex chat = new(@"кто ты|как тебя зовут|как дела|как ты\b|хто ти|як справи|cine esti|ce faci|who are you|how are you|что (сейчас )?играет|какая (это |сейчас )?(песня|играет)|що грає|ce canta|what's playing|what song");
     static bool Question(string f) => asks.IsMatch(f) && !chat.IsMatch(f);
     /// <summary>Открывает вопрос в Google в обычном браузере пользователя.</summary>
+    static readonly Answer AskAi = new("?"); static string aiQuestion; static bool Asks => S.AskGoogle || Ai.On;
     static Answer Google(string q)
     {
-        q = q.Trim(); Site("https://www.google.com/search?q=" + Uri.EscapeDataString(q));
+        q = q.Trim(); if (Ai.On) { aiQuestion = q; return AskAi; } Site("https://www.google.com/search?q=" + Uri.EscapeDataString(q));
         return new(L("Ищу в Google: ", "Шукаю в Google: ", "Caut în Google: ", "Searching Google: ") + q, Say: L("Открываю ответ в Google", "Відкриваю відповідь у Google", "Deschid răspunsul în Google", "Here is what Google found"));
     }
 
     public static async Task<Answer> Do(string[] heard)
+    {
+        var a = await Plain(heard); if (!ReferenceEquals(a, AskAi)) return a; var q = aiQuestion; var (text, error) = await Ai.Ask(q); if (text != null) return new(text);
+        return new(error); // ключ есть, но нейросеть не ответила: честно говорим почему
+    }
+    static async Task<Answer> Plain(string[] heard)
     {
         var raws = heard.Select(h => { var m = lead.Match(Fold(h)); return (m.Success && m.Length < h.Length ? h[m.Length..] : h).Trim(); }).Where(h => h != "").Distinct().ToArray(); if (raws.Length == 0) return null;
         var a = await Try(raws); if (a != null) return a == Silent ? null : a;
@@ -59,7 +65,8 @@ static class Commands
         // Сказали просто название: «Телеграм»
         if (raws.Select(r => Apps.Find(r)).Where(x => x.Score >= 88).OrderByDescending(x => x.Score).FirstOrDefault() is { App: { } app }) { Apps.Start(app); return new(L("Открываю ", "Відкриваю ", "Deschid ", "Opening ") + app.Name); }
         // Непонятная длинная фраза или фраза со знаком вопроса — скорее всего тоже вопрос
-        if (S.AskGoogle && (heard[0].TrimEnd().EndsWith((char)63) || raws[0].Split((char)32, StringSplitOptions.RemoveEmptyEntries).Length >= 4)) return Google(raws[0]);
+        if (Asks && (heard[0].TrimEnd().EndsWith((char)63) || raws[0].Split((char)32, StringSplitOptions.RemoveEmptyEntries).Length >= 4)) return Google(raws[0]);
+        if (Ai.On) return Google(raws[0]);
         return new(L($"Не понял: «{raws[0]}». Скажите «что ты умеешь»", $"Не зрозумів: «{raws[0]}». Скажіть «що ти вмієш»", $"Nu am înțeles: „{raws[0]}”. Spuneți „ce știi să faci”", $"I didn't get that: “{raws[0]}”. Say “what can you do”"));
     }
 
@@ -84,16 +91,16 @@ static class Commands
         if (Has(f, @"котор(ый|ого) час|сколько (сейчас )?времени|котра година|cat e (ceasul|ora)|ce ora|what time|what's the time")) { var n = DateTime.Now; return new(n.ToString("H:mm")); }
         if (Has(f, @"какое (сегодня )?число|как(ой|ая) сегодня (день|дата)|яке (сьогодні )?число|який сьогодні день|ce (zi|data) (e|este)|what (day|date)|what's the date|today's date")) return new(DateTime.Now.ToString(S.AsstLang == "en" ? "dddd, MMMM d" : "dddd, d MMMM", CultureInfo.GetCultureInfo(Voice.Locale(S.AsstLang is "ru" or "uk" or "ro" ? S.AsstLang : "en"))));
         // Своя погода есть только для выбранного города и на сейчас, остальное знает Google
-        bool weather = Has(f, @"погод|\bvremea\b|\bweather\b"); if (weather && S.AskGoogle && (Has(f, @"завтра|недел|выходн|тижн|maine|saptaman|tomorrow|\bweek|почему|чому|why") || (M(f, @"\s(?:в|у|во|in|la|din)\s+(?!город|місті|the\b|oras)(\S{3,})", out m) && Apps.Alike(Apps.Latin(m.Groups[1].Value), Apps.Latin(Fold(S.City ?? "").Trim())) < .6))) return Google(original ?? raw);
+        bool weather = Has(f, @"погод|\bvremea\b|\bweather\b"); if (weather && Asks && (Has(f, @"завтра|недел|выходн|тижн|maine|saptaman|tomorrow|\bweek|почему|чому|why") || (M(f, @"\s(?:в|у|во|in|la|din)\s+(?!город|місті|the\b|oras)(\S{3,})", out m) && Apps.Alike(Apps.Latin(m.Groups[1].Value), Apps.Latin(Fold(S.City ?? "").Trim())) < .6))) return Google(original ?? raw);
         if (weather && !Has(f, @"^\s*(?:найди|загугли|search|cauta)")) return !Weather.Ok ? new(L("Погода ещё не загрузилась", "Погода ще не завантажилась", "Vremea nu s-a încărcat încă", "Weather isn't loaded yet")) : new($"{S.City}: {Weather.T(Weather.Temp)}" + (S.AsstLang == "ru" ? ", " + Weather.Name(Weather.Code).ToLower() : "") + L($". Ощущается как {Weather.T(Weather.Feels)}", $". Відчувається як {Weather.T(Weather.Feels)}", $". Se simte ca {Weather.T(Weather.Feels)}", $". Feels like {Weather.T(Weather.Feels)}"));
         if (M(f, @"^\s*(?:сколько будет|посчитай|вычисли|скільки буде|порахуй|cat fac(?:e)?|calculeaza|calculate|how much is|what is|what's)\s+(.*(?:\d).*)$", out m) && Calc(m.Groups[1].Value) is { } sum) return new(sum);
         if (M(f, @"^\s*(?:кто так(?:ой|ая|ие)|что такое|хто так(?:ий|а|і)|що таке|cine (?:e|este)|ce (?:e|este|inseamna)|who is|who was|what is|what's|tell me about|расскажи (?:про|о))\s+(.+)$", out m) && !chat.IsMatch(f))
         {
             // Короткий ответ вслух, а подробности открываются страницей
-            var w = await Wiki(Raw(m.Groups[1])); if (!S.AskGoogle) return w; var g = Google(original ?? raw); return w.Text.Length > 40 ? w : g;
+            var w = await Wiki(Raw(m.Groups[1])); if (!Asks) return w; var g = Google(original ?? raw); return w.Text.Length > 40 ? w : g;
         }
         // Вопрос проверяется раньше действий: «как выключить компьютер» не должно ничего выключать
-        if (Question(f)) return S.AskGoogle ? Google(original ?? raw) : new(L("Поиск вопросов в Google выключен в настройках помощника", "Пошук питань у Google вимкнено", "Căutarea întrebărilor este oprită", "Searching questions is turned off"));
+        if (Question(f)) return Asks ? Google(original ?? raw) : new(L("Поиск вопросов в Google выключен в настройках помощника", "Пошук питань у Google вимкнено", "Căutarea întrebărilor este oprită", "Searching questions is turned off"));
 
         // ---------- звук, музыка, таймер ----------
         if (Has(f, @"(выключи|убери|вимкни) звук|без звук|^\s*(mute|тишина|fara sunet|opreste sunetul)")) { Act(() => Native.MediaKey(0xAD)); return new(ok, Quiet: true); }
@@ -101,6 +108,8 @@ static class Commands
         if (M(f, @"(?:громкость|звук|гучність|volum(?:ul|e)?)\D{0,14}(\d{1,3})", out m)) { Act(() => Volume.Value = Math.Clamp(int.Parse(m.Groups[1].Value), 0, 100) / 100.0); return new(L("Громкость ", "Гучність ", "Volum ", "Volume ") + m.Groups[1].Value + "%", Quiet: true); }
         if (Has(f, @"погромче|громче|гучніше|mai tare|louder|volume up|turn (it )?up")) { Act(() => Volume.Value += .12); return new(L("Громкость ", "Гучність ", "Volum ", "Volume ") + $"{Volume.Value * 100:0}%", Quiet: true); }
         if (Has(f, @"потише|\bтише\b|тихіше|mai incet|quieter|volume down|turn (it )?down")) { Act(() => Volume.Value -= .12); return new(L("Громкость ", "Гучність ", "Volum ", "Volume ") + $"{Volume.Value * 100:0}%", Quiet: true); }
+        if (Has(f, @"(перевед\w*|прочитай) (текст )?(с|на) экран|переклад\w* з екран|translate (the )?screen")) { Act(ScreenText.Start); return Silent; }
+        if (Has(f, @"(переводи|перевед\w*) видео|субтитры")) { bool off = Has(f, @"выключи|убери|не переводи"); S.SubsOn = !off; Settings.Save(); Subs.Restart(); return new(off ? "Перевод видео выключен" : "Буду переводить видео"); }
         if (Has(f, @"таймер|\btimer\b|cronometru|засеки"))
         {
             if (Has(f, @"стоп|останови|выключи|отмени|зупини|stop|cancel|opreste|anuleaza")) { FocusTimer.Reset(); return new(L("Таймер остановлен", "Таймер зупинено", "Cronometrul este oprit", "Timer stopped")); }
@@ -308,7 +317,7 @@ static class Apps
         var q = Commands.Fold(name).Trim(); if (q == "") return default; foreach (var (w, run) in builtin) if (w.Contains('|') ? w.Split('|').Contains(q) : q == "bloc de note" && run == "notepad.exe" || w.Split(' ').Contains(q) && q.Length > 3) return (new(name.Trim(), "run:" + run), 97);
         if (alias.TryGetValue(q, out var al)) q = al; _ = Load(); return list.Select(a => (a, Score(q, a.Fold, a.Lat))).OrderByDescending(x => x.Item2).ThenBy(x => x.a.Name.Length).FirstOrDefault();
     }
-    public static void Start(App a) { if (a.Id.StartsWith("run:")) Commands.Shell(a.Id[4..]); else Commands.Shell("explorer.exe", "\"shell:AppsFolder\\" + a.Id + "\""); }
+    public static void Start(App a) { LaunchFx.Play(a.Id.StartsWith("run:") ? null : @"shell:AppsFolder\" + a.Id, a.Name); if (a.Id.StartsWith("run:")) Commands.Shell(a.Id[4..]); else Commands.Shell("explorer.exe", "\"shell:AppsFolder\\" + a.Id + "\""); }
 
     /// <summary>Вежливо закрывает окно: программа сама спросит, сохранять ли работу.</summary>
     public static string Close(string name)

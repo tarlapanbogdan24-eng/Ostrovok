@@ -196,7 +196,7 @@ class DockBar : Window
     }
 
     // ---------- нажатия ----------
-    void New(DockItem i) { i.Jump = 1; anim.Start(); if (i.Path.StartsWith("shell:")) Commands.Shell("explorer.exe", "\"" + i.Path + "\""); else Commands.Shell(i.Path); }
+    void New(DockItem i) { i.Jump = 1; anim.Start(); LaunchFx.Play(i.Path, i.Name); if (i.Path.StartsWith("shell:")) Commands.Shell("explorer.exe", "\"" + i.Path + "\""); else Commands.Shell(i.Path); }
     static void Focus(IntPtr h) { if (Shell.IsIconic(h)) Native.ShowWindow(h, 9); Native.SetForegroundWindow(h); }
     void Click(DockItem i)
     {

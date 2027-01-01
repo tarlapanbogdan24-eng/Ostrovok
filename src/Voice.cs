@@ -60,7 +60,7 @@ static class Voice
     static bool Roomy => Pc.RamTotal > 6;
 
     static HttpListener http; static int port; static readonly string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-    static readonly string profiles = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ostrovok", "voice");
+    static readonly string profiles = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ostrovok", Program.Testing ? "voice-test" : "voice");
     public static string TestWav; // только для самопроверки: звук из файла вместо микрофона
 
     static bool Serve()
@@ -152,6 +152,12 @@ static class Voice
             if (!Alive) return; Used = DateTime.Now; await gate.WaitAsync();
             try { await ws.SendAsync(JsonSerializer.SerializeToUtf8Bytes(o), WebSocketMessageType.Text, true, default); } catch (Exception e) { Program.Log("voice send: " + e.Message); } finally { gate.Release(); }
         }
+        int raw;
+        /// <summary>Кусок звука для перевода видео. Если браузер не успевает, лишнее выбрасывается.</summary>
+        public async Task SendRaw(byte[] b)
+        {
+            if (!Alive || Volatile.Read(ref raw) > 4) return; Used = DateTime.Now; Interlocked.Increment(ref raw); await gate.WaitAsync(); try { await ws.SendAsync(b, WebSocketMessageType.Binary, true, default); } catch { } finally { gate.Release(); Interlocked.Decrement(ref raw); }
+        }
         public void Stop()
         {
             tucked = IntPtr.Zero; var p = proc; proc = null; var s = ws; ws = null; try { s?.Abort(); } catch { }
@@ -160,7 +166,7 @@ static class Voice
         }
         public void Forget() { Stop(); try { Thread.Sleep(400); if (Directory.Exists(Profile)) Directory.Delete(Profile, true); } catch (Exception e) { Program.Log("voice profile: " + e.Message); } }
     }
-    static readonly Engine Chrome = new("chrome", () => chrome.Value), Edge = new("edge", () => edge.Value);
+    static readonly Engine Chrome = new("chrome", () => chrome.Value), Edge = new("edge", () => edge.Value); public static Engine ForSubs => Chrome;
 
     /// <summary>Раз в секунду: закрывает браузеры, которыми давно не пользовались, чтобы освободить память.</summary>
     public static void Tick()
@@ -260,21 +266,21 @@ static class Voice
     const string Page = """
 <!doctype html><html lang="ru"><meta charset="utf-8"><title>Островок: голос %KIND%</title>
 <style>body{margin:0;background:#0b0c11;color:#f4f6fb;font:15px/1.5 "Segoe UI",sans-serif;display:grid;place-items:end center;height:100vh;text-align:center}p{margin:0 28px 26px;color:#a3acbe}b{color:#f4f6fb;font-size:18px;display:block;margin-bottom:4px}</style>
-<p><b>Разрешите микрофон</b>Нажмите «Разрешить» вверху окна. Островок слушает, только когда вы сами его зовёте.</p>
+<p id="tr" hidden><b>Переводчик для видео</b><span id="trs">Chrome скачает его один раз и будет переводить прямо на компьютере.</span><br><button id="trb" style="margin-top:12px;border:0;border-radius:12px;padding:11px 22px;font:600 15px Segoe UI;background:#6cb8ff">Скачать переводчик</button></p><p id="mic"><b>Разрешите микрофон</b>Нажмите «Разрешить» вверху окна. Островок слушает, только когда вы сами его зовёте.</p>
 <script>
 const kind='%KIND%',ws=new WebSocket(`ws://${location.host}/%PATH%/ws`),send=o=>{if(ws.readyState===1)ws.send(JSON.stringify(o))};
 const Rec=window.SpeechRecognition||window.webkitSpeechRecognition;let now=null;speechSynthesis.getVoices();
 ws.onopen=()=>send({t:'hello'});ws.onclose=()=>window.close();
-ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.cmd==='listen')listen(m);else if(m.cmd==='stop')now?.stop();else if(m.cmd==='cancel')now?.cancel();else if(m.cmd==='speak')speak(m);else if(m.cmd==='hush'){turn++;speechSynthesis.cancel()}};
+ws.binaryType='arraybuffer';ws.onmessage=e=>{if(e.data instanceof ArrayBuffer){sub?.push(e.data);return}const m=JSON.parse(e.data);if(m.cmd==='listen')listen(m);else if(m.cmd==='subs')subs(m);else if(m.cmd==='trget')trget(m);else if(m.cmd==='stop')now?.stop();else if(m.cmd==='cancel')now?.cancel();else if(m.cmd==='speak')speak(m);else if(m.cmd==='hush'){turn++;speechSynthesis.cancel()}};
 
 async function source(m){
   if(!m.wav)return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
   const ac=new AudioContext(),b=await ac.decodeAudioData(await(await fetch('/%PATH%/wav')).arrayBuffer()),d=ac.createMediaStreamDestination(),s=ac.createBufferSource();s.buffer=b;s.connect(d);d.stream.play=()=>s.start(ac.currentTime+.3);return d.stream;
 }
 async function listen(m){
-  now?.cancel();turn++;speechSynthesis.cancel();if(!Rec){send({t:'error',e:'service-not-allowed'});return}
+  now?.cancel();sub?.hold(true);turn++;speechSynthesis.cancel();if(!Rec){send({t:'error',e:'service-not-allowed'});return}
   let dead=false,stream=null,rec=null,quiet=0,limit=0,meter=0,ac=null,text='',alts=[],err=null;
-  const clean=()=>{dead=true;clearTimeout(quiet);clearTimeout(limit);clearInterval(meter);stream?.getTracks().forEach(t=>t.stop());ac?.close();if(now===me)now=null};
+  const clean=()=>{dead=true;clearTimeout(quiet);clearTimeout(limit);clearInterval(meter);stream?.getTracks().forEach(t=>t.stop());ac?.close();if(now===me){now=null;sub?.hold(false)}};
   const me=now={stop(){try{rec?.stop()}catch{}},cancel(){clean();try{rec?.abort()}catch{}}};
   if(!m.wav)try{send({t:'perm',s:(await navigator.permissions.query({name:'microphone'})).state})}catch{}
   try{stream=await source(m)}catch(e){if(!dead){clean();send({t:'error',e:e.name})}return}
@@ -293,6 +299,26 @@ async function listen(m){
   limit=setTimeout(()=>me.stop(),45000);
   // Chrome принимает уже очищенный от шума звук, Edge умеет слушать только микрофон напрямую
   try{if(kind==='chrome'||m.wav)rec.start(track);else rec.start()}catch(e){try{rec.start()}catch(x){clean();send({t:'error',e:'service-not-allowed'})}}
+}
+
+// Перевод видео: сюда приходит звук компьютера, обратно уходит переведённый текст
+let sub=null;
+async function subs(m){
+  sub?.end();sub=null;if(!m.on)return;const ac=new AudioContext(),d=ac.createMediaStreamDestination();let at=0,over=false,held=false,rec=null,tr=null,want=null,busy=false,bad=0,shown='';
+  const me=sub={push(b){const p=new Int16Array(b),f=ac.createBuffer(1,p.length,16000),c=f.getChannelData(0);for(let i=0;i<p.length;i++)c[i]=p[i]/32768;const s=ac.createBufferSource();s.buffer=f;s.connect(d);if(at<ac.currentTime+.05||at>ac.currentTime+2)at=ac.currentTime+.15;s.start(at);at+=f.duration},
+    end(){over=true;try{rec?.abort()}catch{}ac.close()},hold(v){held=v;if(v)try{rec?.abort()}catch{}else if(!over)setTimeout(go,300)}};
+  try{if('Translator'in self){const o={sourceLanguage:m.from,targetLanguage:m.to},s=await Translator.availability(o);send({t:'subtr',s:s==='available'?'ready':s});if(s==='available')tr=await Translator.create(o)}else send({t:'subtr',s:'unavailable'})}catch{}
+  async function pump(){if(busy)return;busy=true;while(want&&!over){const w=want;want=null;let r='';if(tr)try{r=await tr.translate(w.x)}catch{}if(over)break;if(tr||w.f)send({t:'sub',o:w.x,r,f:w.f});await new Promise(k=>setTimeout(k,120))}busy=false}
+  function go(){if(over||held||sub!==me)return;const q=rec=new Rec();q.lang=m.lang;q.continuous=true;q.interimResults=true;
+    q.onresult=e=>{if(rec!==q)return;bad=0;const r=e.results[e.results.length-1];let x=r[0].transcript.trim();if(!x||(r.isFinal&&r[0].confidence>0&&r[0].confidence<.45))return;if(!r.isFinal&&x.length>150){const i=x.indexOf(' ',x.length-140);x=x.slice(i+1)}if(x===shown&&!r.isFinal)return;shown=x;want={x,f:r.isFinal};pump()};
+    q.onerror=e=>{if(e.error!=='no-speech'&&e.error!=='aborted'&&++bad>3)send({t:'suberr',e:e.error})};q.onend=()=>{if(rec===q)setTimeout(go,bad>3?15000:250)};
+    try{q.start(d.stream.getAudioTracks()[0])}catch(x){send({t:'suberr',e:'service-not-allowed'})}}
+  if(!Rec)send({t:'suberr',e:'service-not-allowed'});else go();
+}
+async function trget(m){
+  const $=i=>document.getElementById(i),back=()=>{$('tr').hidden=true;$('mic').hidden=false};$('mic').hidden=true;$('tr').hidden=false;const o={sourceLanguage:m.from,targetLanguage:m.to};
+  try{if(!('Translator'in self)||await Translator.availability(o)==='unavailable'){send({t:'subtr',s:'unavailable'});back();return}}catch{send({t:'subtr',s:'unavailable'});back();return}
+  $('trb').onclick=async()=>{$('trb').disabled=true;try{const t=await Translator.create({...o,monitor(q){q.addEventListener('downloadprogress',e=>{const p=Math.round(e.loaded*100);$('trs').textContent='Скачиваю: '+p+'%';send({t:'subtr',s:'Скачиваю: '+p+'%'})})}});await t.translate('hello');send({t:'subtr',s:'available'})}catch(e){send({t:'subtr',s:'Не скачался: '+e.message})}$('trb').disabled=false;back()};
 }
 
 let turn=0;

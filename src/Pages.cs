@@ -192,6 +192,18 @@ static partial class Pages
     }
 
     // ---------- настройки ----------
+    static FrameworkElement MessagesBox()
+    {
+        var who = new StackPanel(); lock (Toasts.Seen) foreach (var (id, name) in Toasts.Seen) { var k = id; who.Children.Add(Ui.Switch(name, null, () => !S.ToastSkip.Contains(k), v => { if (v) S.ToastSkip.Remove(k); else S.ToastSkip.Add(k); })); }
+        foreach (var k in S.ToastSkip.Where(k => !Toasts.Seen.ContainsKey(k)).ToList()) who.Children.Add(Ui.Switch(Apps.NameOf(k) ?? k, null, () => false, v => { S.ToastSkip.Remove(k); }));
+        return Ui.Box(Ui.V(Head("Сообщения"), Ui.Switch("Показывать на острове", "Имя, значок программы и текст. Нажмите на остров, и откроется чат. Работает для программ, которым в Windows разрешены уведомления", () => S.ToastsOn, v => S.ToastsOn = v), who, Ui.Wrap(Ui.TextBtn("Проверить", () => Toasts.Add(new("38833FF26BA1D.UnigramPreview_g9c9v27vpyspw!App", "Telegram", "", "Островок", "Так выглядит сообщение"))), Ui.TextBtn("Уведомления Windows", () => Commands.Shell("ms-settings:notifications"))).At(0, 6)));
+    }
+    static FrameworkElement SubsBox()
+    {
+        var st = Ui.Text("", 12, Ui.Accent, false, true); var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; t.Tick += (_, _) => { var tr = Subs.Translator switch { "ready" or "available" => "Переводчик Chrome готов. ", "downloadable" or "downloading" => "Скачайте переводчик, иначе хватит на несколько минут в день. ", "unavailable" => "Этот Chrome не умеет переводить сам, работает сайт-переводчик с дневным лимитом. ", var x => x == "" ? "" : x + ". " }; st.Text = tr + (S.SubsOn ? Subs.State : ""); }; st.Loaded += (_, _) => t.Start(); st.Unloaded += (_, _) => t.Stop();
+        return Ui.Box(Ui.V(Head("Перевод видео"), Ui.Switch("Переводить речь из видео", Voice.HasChrome ? "Включается сам, когда в браузере или плеере идёт видео на другом языке. Звук компьютера в это время уходит на распознавание в Google" : "Нужен Google Chrome", () => S.SubsOn, v => { S.SubsOn = v; Subs.Restart(); }), Ui.Row("Где показывать", null, Ui.Seg(["На острове", "Поверх экрана"], S.SubsMode, v => S.SubsMode = v)),
+            Ui.Text("На каком языке видео", 12.5, Ui.Dim).At(0, 8, 0, 6), Chips(Subs.Langs.Select(l => (l.Code, l.Name)), c => c == S.SubsLang, c => { S.SubsLang = c; Settings.Save(); Subs.Restart(); Program.Island.Dispatcher.BeginInvoke(() => Program.Island.Refresh(7)); }), Ui.Switch("Не переводить видео с русским названием", null, () => S.SubsSkipOwn, v => { S.SubsSkipOwn = v; Subs.Restart(); }), Ui.Wrap(Ui.TextBtn("Скачать переводчик", Subs.GetTranslator)).At(0, 6), st));
+    }
     static (FrameworkElement, Action) SettingsPage()
     {
         string[] about = ["Без снега, анимаций и живых обоев. Для игр и слабых компьютеров", "Немного снега, спокойные анимации. Для слабых компьютеров", "Больше снега и плавные анимации", "Густой снег, самая плавная картинка и большой салют"];
@@ -200,9 +212,10 @@ static partial class Pages
         return (Scroll(Ui.V(
             Ui.Box(Ui.V(Head("Производительность"), Ui.Seg(["Без эффектов", "Экономно", "Обычно", "Красиво"], S.Perf, v => { S.Perf = v; desc.Text = about[v]; Program.ApplyPerf(); }), desc.At(0, 8), Ui.Switch("Прятаться в играх и полноэкранном видео", null, () => S.HideFullscreen, v => S.HideFullscreen = v).At(0, 8))),
             Ui.Box(Ui.V(Head("Остров"), Ui.Switch("Открывать при наведении", "Если выключить, остров откроется по щелчку", () => S.OpenOnHover, v => S.OpenOnHover = v), Slide("Размер острова", null, .7, 1.3, () => S.IslandScale, v => { S.IslandScale = Math.Round(v * 20) / 20; Program.Island.ApplyLook(); }, v => $"{Math.Round(v * 20) * 5:0}%", false), Ui.Switch("Прятаться у вкладок браузера", "Наведите мышь на вкладки, и остров их освободит", () => S.HideAtTabs, v => S.HideAtTabs = v), Ui.Row("Цвет", null, colors), Ui.Switch("Запускать вместе с Windows", null, () => Settings.AutoStart, v => Settings.AutoStart = v))),
+            MessagesBox(), SubsBox(), Ui.Box(Ui.V(Head("Открытие программ"), Ui.Switch("Красивое открытие", "Значок вылетает в центр экрана и светится, пока программа открывается. Из панели, «Пуска» и помощника", () => S.LaunchFxOn, v => S.LaunchFxOn = v), Ui.Wrap(Ui.TextBtn("Показать", () => LaunchFx.Play(null, "Островок"))).At(0, 6))),
             Ui.Box(Ui.V(Head("Слова песен"), Ui.Switch("Показывать слова", "Название песни и исполнитель отправляются на сайт lrclib.net, чтобы найти текст", () => S.LyricsOn, v => { S.LyricsOn = v; Lyrics.Load(); }),
                 Ui.Row("Сдвиг слов", "Плюс, если слова опаздывают, минус, если спешат", Ui.H(Ui.IconBtn("\uE738", 11, () => Sh(-.2)), shift, Ui.IconBtn("\uE710", 11, () => Sh(.2)))))),
-            Ui.Wrap(Ui.TextBtn("Закрыть Островок", Program.Exit, false, "\uE7E8")), Ui.Text("Островок 2.2. Бесплатно, без подписки. Погода: Open-Meteo. Слова: LRCLIB.", 11.5, Ui.Dim))), null);
+            Ui.Wrap(Ui.TextBtn("Закрыть Островок", Program.Exit, false, "\uE7E8")), Ui.Text("Островок 2.3.1. Бесплатно, без подписки. Погода: Open-Meteo. Слова: LRCLIB.", 11.5, Ui.Dim))), null);
     }
 }
 

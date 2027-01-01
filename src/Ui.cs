@@ -90,6 +90,7 @@ static class Ui
         for (int i = 0; i < names.Length; i++)
         {
             int n = i; var b = new Border { CornerRadius = new(8), Padding = new(10, 5, 10, 5), Child = Text(names[i], 12.5), Cursor = Cursors.Hand };
+            b.MouseLeftButtonDown += (_, e) => e.Handled = true; // иначе виджет примет нажатие за перетаскивание
             b.MouseLeftButtonUp += (_, e) => { e.Handled = true; Paint(n); set(n); Settings.Save(); }; items.Add(b); p.Children.Add(b);
         }
         Paint(sel);

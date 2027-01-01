@@ -29,15 +29,18 @@ static class Clips
 
     public static async void Changed()
     {
-        if (!Settings.S.ClipsOn || DateTime.Now < quiet || busy) return; busy = true;
+        if (DateTime.Now < quiet || busy) return; if (!Settings.S.ClipsOn) { try { if (Clipboard.GetDataObject()?.GetFormats(false).Length > 0) Tell(); } catch { } return; } busy = true;
         try
         {
             var from = ""; try { Native.GetWindowThreadProcessId(GetClipboardOwner(), out var pid); if (pid != 0) { using var p = Process.GetProcessById(pid); from = p.ProcessName; } } catch { }
-            for (int i = 0; i < 6; i++) { await Task.Delay(70 + i * 60); try { if (Read(from)) break; } catch (COMException) { } catch (ExternalException) { } } // буфер часто занят программой, которая копирует
+            for (int i = 0; i < 6; i++) { await Task.Delay(70 + i * 60); try { if (Read(from)) { Tell(); break; } } catch (COMException) { } catch (ExternalException) { } } // буфер часто занят программой, которая копирует
         }
         catch (Exception e) { Program.Log("clips: " + e.Message); }
         finally { busy = false; }
     }
+
+    /// <summary>Короткая надпись на острове. Если он уже говорит что-то своё, не перебивает.</summary>
+    static void Tell() { if (Settings.S.ClipFlash && !Program.Island.Flashing && Assistant.Line == null) Program.Island.Flash("Скопировано в буфер", null, 2); }
 
     static readonly Regex link = new(@"^\s*(https?://|www\.)\S+\s*$", RegexOptions.IgnoreCase);
     static bool Read(string from)
@@ -125,7 +128,7 @@ static partial class Pages
             b.MouseMove += (_, e) => { if (!down || e.LeftButton != MouseButtonState.Pressed || (e.GetPosition(b) - start).Length < 6) return; down = false; Clips.Drag(b, c); }; return b;
         }
         find.TextChanged += (_, _) => { clipFind = find.Text; clipShown = 40; Fill(); };
-        var head = Ui.V(Ui.Cols("auto * auto", Ui.Seg(["Всё", "Текст", "Ссылки", "Фото", "Файлы"], clipFilter, v => { clipFilter = v; clipShown = 40; Fill(); }), null, find), Ui.Cols("* auto", count, Ui.H(Ui.TextBtn("Очистить", Clips.Clear))).At(0, 8, 0, 0));
+        var head = Ui.V(Ui.Cols("auto * auto", Ui.Seg(["Всё", "Текст", "Ссылки", "Фото", "Файлы"], clipFilter, v => { clipFilter = v; clipShown = 40; Fill(); }), null, find), Ui.Cols("* auto", count, Ui.H(Ui.TextBtn("Очистить", Clips.Clear))).At(0, 8, 0, 0), Ui.Switch("Писать на острове «Скопировано в буфер»", null, () => S.ClipFlash, v => S.ClipFlash = v));
         var foot = Ui.Box(Ui.V(Ui.Switch("Запоминать скопированное", "Хранится только в памяти и исчезает, когда Островок закрыт. Пароли из менеджеров паролей не сохраняются", () => Settings.S.ClipsOn, v => Settings.S.ClipsOn = v)));
         var dock = new DockPanel(); DockPanel.SetDock(head, Dock.Top); dock.Children.Add(head); dock.Children.Add(Scroll(Ui.V(list, foot))); Fill(); return (dock, () => { if (ver != Clips.Version) Fill(); });
     }

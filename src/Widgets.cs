@@ -20,7 +20,7 @@ class WidgetWindow : Window
             var h = new WindowInteropHelper(this).Handle; Native.AddEx(h, Native.EX_TOOL | (typing ? 0 : Native.EX_NOACTIVATE));
             hwnd = h; HwndSource.FromHwnd(h).AddHook(Hook); ready = true; Anchor(Native.DesktopHost());
         };
-        MouseLeftButtonDown += (_, e) => { if (St.Locked || e.ButtonState != MouseButtonState.Pressed) return; try { DragMove(); } catch { } St.X = Left; St.Y = Top; KeepVisible(); St.X = Left; St.Y = Top; Settings.Save(); };
+        MouseLeftButtonDown += (_, e) => { var click = (Box.Child as FrameworkElement)?.Tag as Action; if (St.Locked || e.ButtonState != MouseButtonState.Pressed) { if (St.Locked) click?.Invoke(); return; } try { DragMove(); } catch { } click?.Invoke(); St.X = Left; St.Y = Top; KeepVisible(); St.X = Left; St.Y = Top; Settings.Save(); };
         PreviewMouseWheel += (_, e) => { if (Keyboard.Modifiers == ModifierKeys.Control) { Resize(e.Delta > 0 ? 1.08 : 1 / 1.08); e.Handled = true; } };
         ContextMenu = new ContextMenu(); ContextMenuOpening += (_, _) => FillMenu(); FillMenu(); Loaded += (_, _) => { KeepVisible(); Dress(); }; this.bare = bare; Glass.Changed += Dress; Closed += (_, _) => Glass.Changed -= Dress; SizeChanged += (_, _) => Dress(); LocationChanged += (_, _) => { if (Settings.S.GlassWidgets && (DateTime.Now - dressed).TotalMilliseconds > 35) Dress(); };
     }
@@ -57,7 +57,7 @@ class WidgetWindow : Window
     void FillMenu()
     {
         ContextMenu.Items.Clear(); void Add(string s, Action a, bool check = false) { var i = new MenuItem { Header = s, IsChecked = check }; i.Click += (_, _) => a(); ContextMenu.Items.Add(i); }
-        Add("Увеличить", () => Resize(1.15)); Add("Уменьшить", () => Resize(1 / 1.15)); Add("Закрепить на месте", () => { St.Locked = !St.Locked; Settings.Save(); }, St.Locked); ContextMenu.Items.Add(new Separator()); Add("Убрать виджет", () => { Widgets.Close(St.Id); Program.Island.Refresh(3); });
+        Add("Увеличить", () => Resize(1.15)); Add("Уменьшить", () => Resize(1 / 1.15)); Add("Закрепить на месте", () => { St.Locked = !St.Locked; Settings.Save(); }, St.Locked); if (St.Id == "gif") Add("Выбрать другой файл", WidgetsPlus.ChooseGif); if (St.Id == "clockvideo") Add("Выбрать другое видео", WidgetsPlus.ChooseClock); ContextMenu.Items.Add(new Separator()); Add("Убрать виджет", () => { Widgets.Close(St.Id); Program.Island.Refresh(3); });
     }
     public void Tick() { try { update?.Invoke(); } catch (Exception e) { Program.Log("widget " + St.Id + ": " + e.Message); } }
 }
@@ -68,7 +68,7 @@ static class Widgets
     public static readonly Info[] Catalog =
     [
         new("analog", "Круглые часы", "\uE823", Analog, true), new("digital", "Часы 14:02", "\uE121", Digital, true), new("newyear", "До Нового года", "\uE787", NewYearW), new("music", "Песня", "\uE8D6", MusicW), new("lyrics", "Слова песни", "\uE8BD", LyricsW),
-        new("weather", "Погода", "\uE706", WeatherW), new("pc", "Нагрузка ПК", "\uE7F4", PcW), new("calendar", "Календарь", "\uE787", CalendarW), new("notes", "Заметка", "\uE70B", NotesW, false, true), new("focus", "Таймер", "\uE916", FocusW),
+        new("weather", "Погода", "\uE706", WeatherW), new("pc", "Нагрузка ПК", "\uE7F4", PcW), new("calendar", "Календарь", "\uE787", CalendarW), new("notes", "Заметка", "\uE70B", NotesW, false, true), new("focus", "Таймер", "\uE916", Timers.Widget, false, true), new("face", "Лицо помощника", "\uE720", WidgetsPlus.Face, true), new("gif", "Гифка или видео", "\uE8B2", WidgetsPlus.Gif, true), new("clockvideo", "Часы на видео", "\uE714", WidgetsPlus.ClockVideo, true),
         new("coin", "Монетка", "\u25C9", CoinW), new("dice", "Кубики", "\uF158", DiceW), new("ttt", "Крестики-нолики", "\uE80A", TttW), new("rps", "Камень, ножницы, бумага", "\u270C", RpsW), new("ball", "Шар предсказаний", "\uE734", BallW), new("flake", "Поймай снежинку", "\u2744", FlakeW)
     ];
     static readonly Dictionary<string, WidgetWindow> open = new(); static readonly Random rnd = new();
@@ -86,6 +86,8 @@ static class Widgets
         try { var (v, u) = i.Make(); var w = new WidgetWindow(s, v, u, i.Bare, i.Typing); open[s.Id] = w; w.Tick(); w.Show(); } catch (Exception e) { Program.Log("widget: " + e); open.Remove(s.Id); }
     }
     public static void Close(string id) { if (open.Remove(id, out var w)) w.Close(); Settings.S.Widgets.RemoveAll(s => s.Id == id); Settings.Save(); }
+    /// <summary>Пересобирает виджет на том же месте, когда сменилось его содержимое.</summary>
+    public static void Remake(string id) { if (!open.Remove(id, out var w)) return; var s = w.St; w.Close(); Show(s); }
     public static void ScreenChanged() { foreach (var w in open.Values) w.KeepVisible(); }
     public static void Reopen() { foreach (var w in open.Values.ToList()) try { w.Close(); } catch { } open.Clear(); OpenSaved(); }
     public static void Tick() { if (open.Count > 0) { var host = Native.DesktopHost(); foreach (var w in open.Values) w.Anchor(host); } foreach (var w in open.Values.ToList()) w.Tick(); }
@@ -129,13 +131,6 @@ static class Widgets
         }
         Draw(); return (Ui.V(Ui.Cols("* auto auto", head, Ui.IconBtn("\uE76B", 11, () => { shift--; Draw(); }), Ui.IconBtn("\uE76C", 11, () => { shift++; Draw(); })).At(4, 0, 0, 8), g), () => { if (shown != DateTime.Today) { shift = 0; Draw(); } });
     }
-    static (FrameworkElement, Action) FocusW()
-    {
-        var t = Ui.Text("", 44, null, true); t.HorizontalAlignment = HorizontalAlignment.Center; var btn = Ui.IconBtn("\uE768", 17, FocusTimer.Toggle, Ui.Accent, Ui.Dark); var ic = (TextBlock)btn.Child; var ctl = Ui.H(btn, Ui.IconBtn("\uE72C", 14, () => FocusTimer.Reset()).At(8)); ctl.HorizontalAlignment = HorizontalAlignment.Center; int[] m = [5, 15, 25, 45];
-        var seg = Ui.Seg(["5", "15", "25", "45"], Array.IndexOf(m, Settings.S.FocusMinutes), i => FocusTimer.Reset(m[i])); seg.HorizontalAlignment = HorizontalAlignment.Center;
-        return (Ui.V(Ui.Text("Таймер, минут", 13, Ui.Dim), seg.At(0, 6), t, ctl), () => { t.Text = FocusTimer.Text; ic.Text = FocusTimer.Running ? "\uE769" : "\uE768"; });
-    }
-
     // ---------- музыка ----------
     static (FrameworkElement, Action) MusicW()
     {

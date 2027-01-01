@@ -421,7 +421,7 @@ static class FocusTimer
     public static bool Check()
     {
         if (!Running || Left > TimeSpan.Zero) return false;
-        Reset(); System.Media.SystemSounds.Exclamation.Play(); return true;
+        Reset(); return true;
     }
     public static string Text { get { var l = Left; return $"{(int)l.TotalMinutes:00}:{l.Seconds:00}"; } }
 }

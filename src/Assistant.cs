@@ -87,6 +87,11 @@ static class Assistant
         await Voice.Speak(a.Say ?? text, a.Lang ?? S.AsstLang, () => { if (my == job) Show(Mood.Speaking, line, hold); });
         if (my == job && Now == Mood.Speaking) Show(Mood.Idle, line, 3);
     }
+    /// <summary>Показывает готовый текст на острове, длинный — в облачке. Вслух не читает.</summary>
+    public static void Tell(string text, string title)
+    {
+        job++; Remember(false, text); LastAnswer = text; Bubble = text.Length > 58 ? text : null; Show(Mood.Idle, Bubble != null ? title : text, Math.Clamp(text.Length / 11.0, 6, 30));
+    }
     /// <summary>Проба голоса в настройках.</summary>
     public static async void Sample(string lang)
     {
@@ -113,7 +118,7 @@ static class Hotkeys
     public static void Fire(int id)
     {
         int i = id - 100; if (i < 0 || i >= Settings.S.Hotkeys.Count) return; var d = Settings.S.Hotkeys[i].Do.Trim();
-        if (d == "listen") Assistant.Toggle(); else if (d == "буфер") Program.Island.Expand(Pages.Clip); else if (d == "исправь") Repair(); else if (d != "") _ = Assistant.Run(d);
+        if (d == "listen") Assistant.Toggle(); else if (d == "буфер") Program.Island.Expand(Pages.Clip); else if (d == "исправь") Repair(); else if (d == "экран") ScreenText.Start(); else if (d != "") _ = Assistant.Run(d);
     }
     static async void Repair()
     {

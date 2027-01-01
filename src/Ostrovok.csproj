@@ -5,7 +5,7 @@
     <RootNamespace>Ostrovok</RootNamespace>
     <AssemblyName>Ostrovok</AssemblyName>
     <Product>Островок</Product>
-    <Version>2.2.1</Version>
+    <Version>2.3.1</Version>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -25,6 +25,7 @@
     <Using Remove="System.Drawing" />
     <Resource Include="app.ico" />
     <EmbeddedResource Include="phone.html" LogicalName="phone.html" />
+    <EmbeddedResource Include="ostrovok.apk" LogicalName="ostrovok.apk" />
     <EmbeddedResource Include="icon-192.png" LogicalName="icon-192.png" />
     <EmbeddedResource Include="icon-512.png" LogicalName="icon-512.png" />
   </ItemGroup>

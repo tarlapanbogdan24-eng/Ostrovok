@@ -17,6 +17,14 @@ static partial class Pages
         var w = new WrapPanel(); foreach (var (id, name) in items) { bool s = on(id); var b = Ui.Btn(Ui.Text(name, 12.5, s ? Ui.Dark : Ui.Fg, s), () => pick(id), s ? Ui.Accent : null, 11, 9); b.Margin = new(0, 0, 6, 6); w.Children.Add(b); } return w;
     }
 
+    static FrameworkElement AiBox()
+    {
+        var key = new PasswordBox { Width = 300, FontSize = 13, Padding = new(8, 5, 8, 5), Background = Ui.B("#22252F"), Foreground = Ui.Fg, CaretBrush = Ui.Fg, BorderBrush = Ui.B("#3A3F4D") }; var res = Ui.Text(Ai.On ? "Ключ сохранён, отвечает " + Ai.Now.Name : "", 12.5, Ui.Accent, false, true);
+        void Save() { if (key.Password.Trim() == "") return; Ai.Key = key.Password; key.Password = ""; Again(); } key.KeyDown += (_, e) => { if (e.Key == Key.Enter) Save(); }; async void Test() { res.Text = "Спрашиваю…"; var (t, err) = await Ai.Ask("Скажи одним коротким предложением, что ты готов помогать.", false); res.Text = t ?? err; }
+        var model = Ui.Input(S.AiModel ?? "", 230); model.ToolTip = "Оставьте пустым, чтобы была " + Ai.Now.Model; model.TextChanged += (_, _) => { S.AiModel = model.Text.Trim() == "" ? null : model.Text.Trim(); Settings.Save(); };
+        var more = Ui.V(Ui.Text("Чей это ключ", 12.5, Ui.Dim).At(0, 8, 0, 6), Chips(Ai.Kinds.Select(k => (k.Id, k.Name)), c => c == Ai.Now.Id, c => { S.AiKind = c; S.AiModel = null; Settings.Save(); Again(); }), Ui.Row("Модель", "Пусто: " + Ai.Now.Model, model), Ui.Wrap(Ui.TextBtn("Проверить", Test, true), Ui.TextBtn("Удалить ключ", () => { Ai.Key = ""; Again(); })).At(0, 6)); more.Visibility = Ai.On ? Visibility.Visible : Visibility.Collapsed;
+        return Ui.Box(Ui.V(Head("Своя нейросеть"), Ui.Text("Вставьте ключ от Claude, ChatGPT, Gemini, DeepSeek, OpenRouter или Groq, и на вопросы ответит нейросеть, а не поиск Google. Вопросы уходят этому сервису, деньги за них берёт он. Ключ хранится зашифрованным на этом компьютере.", 12, Ui.Dim, false, true).At(0, 0, 0, 10), Ui.H(key, Ui.Btn(Ui.Text("Сохранить", 13), Save).At(6)), more, res.At(0, 6)));
+    }
     static (FrameworkElement, Action) AssistantPage()
     {
         // ---------- разговор ----------
@@ -79,7 +87,7 @@ static partial class Pages
             Ui.Wrap(Ui.TextBtn("Спросить про микрофон заново", () => { Voice.ForgetMic(); Assistant.Toggle(); }), Ui.TextBtn("Настройки микрофона Windows", () => Commands.Shell("ms-settings:privacy-microphone"))).At(0, 8),
             Ui.Text("Островок слушает, только когда вы нажали на лицо, кнопку или сочетание клавиш. Звук уходит на распознавание в Google (Chrome) или Microsoft (Edge), текст ответа для живого голоса — в Microsoft, перевод — на mymemory.translated.net, имена и вопросы — в Википедию.", 11.5, Ui.Dim, false, true)));
 
-        return (Scroll(Ui.V(talk, hint, look, speech, hot, ear)), () =>
+        return (Scroll(Ui.V(talk, hint, AiBox(), look, speech, hot, ear)), () =>
         {
             if (Assistant.Busy && Assistant.Line != null) { ver = -1; said.Text = Assistant.Testing ? "Проверка" : "Помощник"; last.Text = Assistant.Line; return; }
             if (ver == Assistant.Version) return; ver = Assistant.Version; var h = Assistant.History; said.Text = h.LastOrDefault(x => x.Me).Text is { } q ? "Вы: " + q : "Большое лицо — проверка: скажите что-нибудь, и я повторю. Чтобы дать команду, нажмите на маленькое в углу"; last.Text = h.LastOrDefault(x => !x.Me).Text ?? "";

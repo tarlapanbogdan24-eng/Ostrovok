@@ -12,7 +12,7 @@ class Island : Window
 {
     const double WinW = 880, FullW = 820, FullH = 518, MiniH = 38;
     readonly Canvas root = new(); readonly Border shell; readonly Grid inner = new(); readonly StackPanel mini; Grid full; ContentControl host; TextBlock railTime, railDate;
-    readonly TextBlock time = Ui.Text("", 14.5, null, true), line = Ui.Text("", 13.5), temp = Ui.Text("", 13, Ui.Dim), focus = Ui.Text("", 13, Ui.Accent, true); readonly CoverBox cover = new(24, 6); readonly Eq eq = new(); readonly WeatherIcon wIcon = new(22);
+    readonly TextBlock time = Ui.Text("", 14.5, null, true), line = Ui.Text("", 13.5), temp = Ui.Text("", 13, Ui.Dim), focus = Ui.Text("", 13, Ui.Accent, true); readonly CoverBox cover = new(24, 6); readonly Image noteIcon = new() { Width = 23, Height = 23, Margin = new(12, 0, 0, 0), Visibility = Visibility.Collapsed }; readonly TextBlock noteName = Ui.Text("", 13.5, Ui.Accent, true).At(9); readonly Eq eq = new(); readonly WeatherIcon wIcon = new(22);
     readonly Border mic = new() { Width = 8, Height = 8, CornerRadius = new(4), Background = Ui.Red, Margin = new(10, 0, 0, 0) };
     readonly PetView pet = new(); readonly IslandGarland garland = new();
     readonly DispatcherTimer openT = new() { Interval = TimeSpan.FromMilliseconds(160) }, closeT = new() { Interval = TimeSpan.FromMilliseconds(450) }, animT = new();
@@ -30,7 +30,7 @@ class Island : Window
         line.MaxWidth = 430; cover.Margin = new(12, 0, 0, 0); line.Margin = new(10, 0, 0, 0); eq.Margin = new(12, 0, 0, 0); wIcon.Margin = new(12, 0, 0, 0); temp.Margin = new(5, 0, 0, 0); focus.Margin = new(12, 0, 0, 0);
         face.Margin = new(0, 0, 11, 0); bubble.Child = bubbleText; bubbleText.MaxWidth = 470; foreach (var f in new[] { face, bigFace }) { f.Cursor = Cursors.Hand; f.ToolTip = "Нажмите и говорите"; f.MouseLeftButtonUp += (_, e) => { e.Handled = true; openT.Stop(); Assistant.Toggle(); }; }
         face.MouseEnter += (_, _) => openT.Stop(); face.MouseLeave += (_, _) => { if (!Expanded && shell.IsMouseOver && Settings.S.OpenOnHover) openT.Start(); }; // на лице меню не раскрывается, чтобы успеть нажать
-        mini = Ui.H(face, time, cover, line, eq, wIcon, temp, focus, mic); mini.HorizontalAlignment = HorizontalAlignment.Center; mini.VerticalAlignment = VerticalAlignment.Top; mini.Height = MiniH;
+        RenderOptions.SetBitmapScalingMode(noteIcon, BitmapScalingMode.HighQuality); noteName.MaxWidth = 190; noteName.Visibility = Visibility.Collapsed; mini = Ui.H(face, time, cover, noteIcon, noteName, line, eq, wIcon, temp, focus, mic); mini.HorizontalAlignment = HorizontalAlignment.Center; mini.VerticalAlignment = VerticalAlignment.Top; mini.Height = MiniH;
         inner.Children.Add(mini);
         shell = new Border { Background = Ui.B("#F50A0B10"), BorderBrush = Ui.B("#26FFFFFF"), BorderThickness = new(1), CornerRadius = new(19), Child = inner, ClipToBounds = true, Width = miniW, Height = MiniH };
         root.Children.Add(garland); root.Children.Add(preview); root.Children.Add(bubble); root.Children.Add(shell); root.Children.Add(pet); root.Children.Add(notch); root.RenderTransform = slide; Content = root;
@@ -39,10 +39,11 @@ class Island : Window
         shell.PreviewMouseLeftButtonDown += (_, e) => { if (!moving) return; e.Handled = true; var (mx, my) = Scr.Mouse; grabX = mx - (Left + center * zoom.ScaleX); grabY = my - Top; dragging = true; shell.CaptureMouse(); };
         shell.PreviewMouseMove += (_, _) => { if (dragging) Drag(); };
         shell.PreviewMouseLeftButtonUp += (_, e) => { if (!moving) return; e.Handled = true; if (dragging) EndMove(); };
-        shell.SizeChanged += (_, _) => Arrange(); openT.Tick += (_, _) => { openT.Stop(); if (!Assistant.Busy && !moving && !menu.IsOpen) Expand(); }; closeT.Tick += (_, _) => { closeT.Stop(); if (!Pinned && !Pages.GameHurry && !shell.IsMouseOver && !pet.IsMouseOver) Collapse(); };
+        shell.SizeChanged += (_, _) => Arrange(); openT.Tick += (_, _) => { openT.Stop(); if (!Assistant.Busy && Toasts.Now == null && !moving && !menu.IsOpen) Expand(); }; closeT.Tick += (_, _) => { closeT.Stop(); if (!Pinned && !Pages.GameHurry && !shell.IsMouseOver && !pet.IsMouseOver) Collapse(); };
         shell.MouseEnter += (_, _) => { closeT.Stop(); if (!Expanded && Settings.S.OpenOnHover) openT.Start(); };
         shell.MouseLeave += (_, _) => { openT.Stop(); if (Expanded) closeT.Start(); };
-        shell.MouseLeftButtonUp += (_, _) => { if (!Expanded) { openT.Stop(); Expand(); } };
+        shell.MouseLeftButtonUp += (_, _) => { if (Expanded) return; openT.Stop(); if (Toasts.Now != null) { Toasts.Open(); Tick(); } else Expand(); };
+        shell.AllowDrop = true; shell.DragOver += (_, e) => { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; }; shell.DragEnter += (_, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop) && !Expanded) Flash("Отпустите, и файл появится на телефоне", null, 4); }; shell.Drop += (_, e) => { if (e.Data.GetData(DataFormats.FileDrop) is string[] l) { e.Handled = true; Phone.Share(l); } };
         animT.Tick += (_, _) => AnimStep(); Media.TrackChanged += () => { if (Media.Has) Flash(Media.Title + (Media.Artist != "" ? " · " + Media.Artist : ""), null, 4); };
         SourceInitialized += (_, _) =>
         {
@@ -204,27 +205,30 @@ class Island : Window
         full.IsHitTestVisible = false; full.Anim(OpacityProperty, 0, 160, () => { if (!Expanded) { full.Visibility = Visibility.Collapsed; shell.CornerRadius = new(19); } }); mini.IsHitTestVisible = true; mini.Anim(OpacityProperty, 1, 260);
         shell.Anim(WidthProperty, miniW, 260); shell.Anim(HeightProperty, MiniH, 260, () => { if (!Expanded) { FitWindow(); Skin(); } });
     }
-    public void Flash(string text, string icon, double sec) { flash = text; flashIcon = icon; flashEnd = DateTime.Now.AddSeconds(sec); Tick(); }
+    public bool Flashing => flash != null && DateTime.Now < flashEnd && flash != "Скопировано в буфер";
+    public void Flash(string text, string icon, double sec) { if (Program.Testing) Program.Log("надпись: " + text); flash = text; flashIcon = icon; flashEnd = DateTime.Now.AddSeconds(sec); Tick(); }
 
     // ---------- обновление 5 раз в секунду ----------
     public void Tick()
     {
         var n = DateTime.Now; string clock = n.ToString("HH:mm"); if (time.Text != clock) time.Text = clock;
         if (Expanded) { railTime.Text = clock; railDate.Text = n.ToString("ddd, d MMMM", Ui.Ru); railBadge.Text = Friends.Unread > 0 ? Friends.Unread.ToString() : ""; if (pages.TryGetValue(page, out var pg)) pg.Update?.Invoke(); if (++previewStep % 5 == 0) previewTick?.Invoke(); return; }
-        UpdateHidden(); cover.Update(); string text; bool showWeather = false, big = false; var left = NewYear.FireAt - n;
+        UpdateHidden(); cover.Update(); string text; bool showWeather = false, big = false, subs = false; Toasts.Note note = null; var left = NewYear.FireAt - n;
         if (Settings.S.FireAuto && left > TimeSpan.Zero && left.TotalSeconds <= 60) { int sec = (int)Math.Ceiling(left.TotalSeconds); big = sec <= 10; text = big ? sec.ToString() : (Settings.S.FireNoon ? "До салюта: " : "До Нового года: ") + sec; }
         else if (moving) text = "Перетащите меня, куда нужно";
         else if (Assistant.Line != null) text = Assistant.Line;
         else if (flash != null && n < flashEnd) text = flash;
+        else if (Toasts.Now is { } msg) { text = msg.Short; note = msg; }
+        else if (Settings.S.SubsMode == 0 && Subs.Text != "") { text = Subs.Text; subs = true; }
         else if (Fx.Sculpt) text = "Лепим снеговика";
         else if (Media.Has && Media.Playing) { var l = Settings.S.LyricsOn ? Lyrics.Current : ""; text = l is "" or "♪" ? Media.Title + (Media.Artist != "" ? " · " + Media.Artist : "") : l; }
         else { text = n.ToString("dddd, d MMMM", Ui.Ru); showWeather = Weather.Ok; }
         if (n >= flashEnd) flash = null;
-        bool song = Media.Has && Media.Playing && Assistant.Line == null; void Vis(UIElement e, bool v) { var x = v ? Visibility.Visible : Visibility.Collapsed; if (e.Visibility != x) e.Visibility = x; }
-        Vis(cover, song); Vis(eq, song); Vis(wIcon, showWeather); Vis(temp, showWeather); Vis(focus, FocusTimer.Started); Vis(mic, Pc.Mic); mic.ToolTip = "Микрофон включён: " + Pc.MicApp;
+        bool song = Media.Has && Media.Playing && Assistant.Line == null && note == null && !subs; void Vis(UIElement e, bool v) { var x = v ? Visibility.Visible : Visibility.Collapsed; if (e.Visibility != x) e.Visibility = x; }
+        Vis(cover, song); Vis(eq, song); Vis(noteIcon, note?.Icon != null); Vis(noteName, note is { From: not "" }); if (note != null) { noteIcon.Source = note.Icon; noteIcon.ToolTip = note.App; if (noteName.Text != note.From) noteName.Text = note.From; } Vis(wIcon, showWeather); Vis(temp, showWeather); Vis(focus, FocusTimer.Started); Vis(mic, Pc.Mic); mic.ToolTip = "Микрофон включён: " + Pc.MicApp;
         if (showWeather) { wIcon.Set(Weather.Code, Weather.IsDay); temp.Text = Weather.T(Weather.Temp); }
         if (FocusTimer.Started) focus.Text = FocusTimer.Text;
-        line.FontSize = big ? 22 : 13.5; line.FontWeight = big ? FontWeights.Bold : FontWeights.Normal; line.Foreground = big ? Ui.Accent : Ui.Fg;
+        line.FontSize = big ? 22 : 13.5; line.FontWeight = big ? FontWeights.Bold : FontWeights.Normal; line.Foreground = big ? Ui.Accent : Ui.Fg; line.MaxWidth = subs ? 560 : 430; shell.Cursor = note != null ? Cursors.Hand : moving ? Cursors.SizeAll : null;
         if (line.Text != text) { line.Text = text; line.BeginAnimation(OpacityProperty, null); line.Opacity = .15; line.Anim(OpacityProperty, 1, 260); }
         mini.Measure(new(double.PositiveInfinity, MiniH)); double w = Math.Clamp(mini.DesiredSize.Width + 34, 150, 680);
         if (Math.Abs(w - miniW) > 3) { miniW = w; if (hidden) { shell.BeginAnimation(WidthProperty, null); shell.Width = w; Arrange(); } else shell.Anim(WidthProperty, w, 260); if (Settings.S.GlassIsland) Skin(); }
